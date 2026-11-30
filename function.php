@@ -1894,7 +1894,35 @@ if (!function_exists('mc_back_origin_viewer_js')) {
     else { var h = g('mc_back_hist'); if (h && h.split('|').pop() !== String(history.length)) { if (fromCurtain) s('mc_back_curtain', h.slice(0, h.lastIndexOf('|'))); else d('mc_back_hist'); } }
   }
   d('mc_back_click');
-  try { if (window.mcBackLog) window.mcBackLog('open', { nt: nt, hist: g('mc_back_hist') || '', cur: g('mc_back_curtain') ? 1 : 0 }); } catch (x) {}
+  // ★ (2026-11-27 16:50, 펜닐 제보·속도 기록 — fix268) 아이폰 크롬: 즐겨찾기에서 연 책을 두고 5시간 나갔다 오니(11:26 가림막 → 16:26 뷰어 다시 열림)
+  //   이 탭의 기억(sessionStorage)이 비어 ← 가 즐겨찾기가 아닌 파일의 폴더 목록으로 갔음(16:28:27 press replace). 탭 기억과 함께 책마다 들어온 곳을
+  //   기기에도(localStorage mc_back_org — 책 주소는 이름 대신 짧은 해시, 24시간·최근 40권) 적어 두고, 탭 기억이 없고 같은 탭으로 보일 때만
+  //   (방문 기록 2개 이상·그때 개수와 같거나 6개 안으로 늘어남) 그 곳을 탭 기억에 되살림. 새 탭(기록 1개)·주소 직접 열기 등은 종전 그대로(폴더 목록)
+  // ★ (2026-11-27 19:24, 펜닐 요청 — fix271) 폰에서 로그아웃·탭 닫기 없이 탭을 며칠씩 열어 두므로 24시간 → 30일(지난 것·최근 40권 넘는 것은 버림)
+  var lsOrg = 0, BKEEP = 30 * 86400000;
+  try {
+    var bq = new URLSearchParams(location.search), bf = bq.get('file');
+    if (bf) {
+      var bs = (location.pathname.split('/').pop() || '') + '|' + bf + '|' + (bq.get('bidx') || ''), bh = 5381;
+      for (var bi = 0; bi < bs.length; bi++) bh = (((bh << 5) + bh) ^ bs.charCodeAt(bi)) >>> 0;
+      var bk = bh.toString(36) + '.' + bs.length.toString(36), now = Date.now(), bm = {};
+      try { bm = JSON.parse(localStorage.getItem('mc_back_org') || 'null') || {}; } catch (e) { bm = {}; }
+      if (typeof bm !== 'object' || Array.isArray(bm)) bm = {};
+      var bo = g('mc_back_origin');
+      if (RE.test(bo || '')) {
+        bm[bk] = { u: bo, n: history.length, t: now };
+        var bl = Object.keys(bm).filter(function (k) { var x = bm[k]; return x && typeof x === 'object' && now - (+x.t || 0) >= 0 && now - (+x.t || 0) < BKEEP; })
+          .sort(function (a, b) { return (+bm[b].t || 0) - (+bm[a].t || 0); }).slice(0, 40), bn = {};
+        bl.forEach(function (k) { bn[k] = bm[k]; });
+        try { localStorage.setItem('mc_back_org', JSON.stringify(bn)); } catch (e) {}
+      } else {
+        var be = bm[bk];
+        if (be && typeof be === 'object' && RE.test(String(be.u || '')) && now - (+be.t || 0) >= 0 && now - (+be.t || 0) < BKEEP
+            && history.length > 1 && history.length >= (+be.n || 0) && history.length - (+be.n || 0) <= 6) { s('mc_back_origin', String(be.u)); lsOrg = 1; }
+      }
+    }
+  } catch (x) {}
+  try { if (window.mcBackLog) window.mcBackLog('open', { nt: nt, hist: g('mc_back_hist') || '', cur: g('mc_back_curtain') ? 1 : 0, how: lsOrg ? 'lsorg' : '' }); } catch (x) {}
   window.mcBackUrl = function (def) {
     var u = g('mc_back_origin');
     return (typeof u === 'string' && RE.test(u)) ? u : def;

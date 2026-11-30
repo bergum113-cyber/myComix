@@ -15,7 +15,7 @@ if (!is_array($d)) { http_response_code(204); exit; }
 // ★ (2026-11-12 20:02, 펜닐 요청 — fix130) 뷰어 ←·가림막 기록(function.php mc_back_seek_js) → src/perf/back_날짜.log. 정해진 값만(글자 길이 제한), 하루 5MB·14일 지나면 지움
 if (($d['k'] ?? '') === 'b') {
     $ev = (string)($d['ev'] ?? '');
-    if (!in_array($ev, ['open', 'press', 'seek_step', 'seek_arrive', 'seek_fallback', 'blank_go', 'blank_ret', 'up_back', 'ask', 'lp_use'], true)) { http_response_code(204); exit; }
+    if (!in_array($ev, ['open', 'press', 'seek_step', 'seek_arrive', 'seek_fallback', 'blank_go', 'blank_ret', 'up_back', 'ask', 'lp_use', 'back_miss', 'back_fix'], true)) { http_response_code(204); exit; } // ★ (2026-11-27 16:55 fix268) back_miss: 뷰어 ← 자리를 눌렀는데 ← 가 안 눌림(js/viewer-bar.js, 기록만) / ★ (2026-11-28 09:57 fix272) back_fix: 스크롤 중 ← 누름에 click 이 안 와 ← 를 대신 실행함(gap: 직전 스크롤부터 ms)
     $sv = function ($k, $len = 200) use ($d) { $v = $d[$k] ?? ''; if (!is_string($v)) return ''; $v = preg_replace('/[\x00-\x1F\x7F]/u', '', $v); return mb_substr((string)$v, 0, $len); };
     $iv = function ($k) use ($d) { $v = $d[$k] ?? 0; return (is_int($v) || is_float($v)) ? (int)max(-1, min(100000, $v)) : 0; };
     $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');

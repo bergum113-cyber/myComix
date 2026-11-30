@@ -186,12 +186,80 @@
   // ── 공통 메뉴 동작 ──
   function goReplace(url) { if (url) location.replace(url); }
   var back = $id('mcvBack');
+  var bfFired = 0; // ★ (2026-11-28 09:57 fix272) 아래 '스크롤 중 ← 누름'을 대신 실행한 시각
   if (back) back.addEventListener('click', function (e) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return; // 새 탭은 그대로
     e.preventDefault();
+    if (bfFired && Date.now() - bfFired < 1500) return; // ★ (2026-11-28 09:57 fix272) 대신 실행한 뒤 늦게 온 click 은 버림(두 번 뒤로 가 더 위로 가지 않게)
     var u = back.getAttribute('href');
     if (window.mcBackGo) window.mcBackGo(u, 'replace'); else goReplace(u); // ★ (2026-11-05 22:40) 들어온 곳이 바로 앞 기록이면 브라우저 뒤로(기록이 두 번 쌓이지 않게) / 아니면 예전처럼 기록 없이 이동
   });
+  // ★ (2026-11-28 09:57, 펜닐 요청 — fix272) 아이폰: 화면이 미끄러지듯 스크롤되는 중에 ← 를 누르면 그 누름은 '스크롤 멈춤'으로만 쓰이고 click 이 안 옴
+  //   (2026-11-28 08:43:55 기록 back_miss how:btn gap:24 — 스크롤 0.02초 뒤 ← 위 누름, 4초 뒤 두 번째 누름에 ← 됨)
+  //   → 스크롤 중(0.15초 안)에 시작한 짧은 누름(0.6초 안·10px 안 움직임)이 ← 위에서 끝났는데 0.35초 안에 click 이 없으면 ← 를 대신 실행. click 이 오면 아무것도 안 함
+  if (back) {
+    var bfSc = 0, bfT = null, bfW = null;
+    var bfOn = function (t) { var r = back.getBoundingClientRect(); return t && r.width > 0 && t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom; };
+    window.addEventListener('scroll', function () { bfSc = Date.now(); }, { capture: true, passive: true });
+    window.addEventListener('touchstart', function (e) {
+      bfT = null;
+      var t = e.touches && e.touches[0], now = Date.now();
+      if (!t || e.touches.length > 1 || !(e.target && back.contains(e.target)) || !bfSc || now - bfSc > 150) return;
+      bfT = { x: t.clientX, y: t.clientY, t0: now, gap: now - bfSc, moved: false };
+    }, { capture: true, passive: true });
+    window.addEventListener('touchmove', function (e) { var t = e.touches && e.touches[0]; if (bfT && t && (Math.abs(t.clientX - bfT.x) > 10 || Math.abs(t.clientY - bfT.y) > 10)) bfT.moved = true; }, { capture: true, passive: true });
+    window.addEventListener('touchcancel', function () { bfT = null; }, { capture: true, passive: true });
+    window.addEventListener('touchend', function (e) {
+      var p = bfT; bfT = null;
+      var t = e.changedTouches && e.changedTouches[0];
+      if (!p || p.moved || Date.now() - p.t0 > 600 || !bfOn(t)) return;
+      if (bfW) clearTimeout(bfW);
+      bfW = setTimeout(function () {
+        bfW = null;
+        try { if (window.mcBackLog) window.mcBackLog('back_fix', { gap: p.gap }); } catch (x) {}
+        bfFired = Date.now();
+        var u = back.getAttribute('href');
+        if (window.mcBackGo) window.mcBackGo(u, 'replace'); else goReplace(u);
+      }, 350);
+    }, { capture: true, passive: true });
+    back.addEventListener('click', function () { if (bfW) { clearTimeout(bfW); bfW = null; } }, true); // click 이 왔으면 보통대로(대신 실행 안 함)
+  }
+  // ★ (2026-11-27 16:55, 펜닐 제보 — fix268) 기록만(동작 그대로): ← 자리를 짧게 눌렀는데 ← 가 안 눌린 경우(제보: 첫 누름 반응 없음 — 그때 ← 기록이 없었음)
+  //   → back_miss(src/perf/back_날짜.log, 속도 기록이 켜져 있을 때만) how: 누른 곳(btn ← 위·bar 막대·other 그 밖) / gap: 직전 스크롤부터 ms(-1 = 없음) / n: 손 뗀 뒤 ms(-1 = 손 뗌 없음)
+  // ★ (2026-11-27 17:50, 펜닐 지적 — fix269) fix268 은 빗나간 뒤 1.2초 안에 다시 눌러 ← 가 되면(제보 상황 그대로) 두 번째 누름이 앞 기록까지 지워 남지 않았음
+  //   → 누름마다 따로 두고, 다음 누름이 시작되거나(그 앞 누름은 click 이 없었던 것) 1.2초가 지나거나 화면을 떠날 때 click 없던 누름을 남김
+  //   · 뷰어(북모드 등)가 문서 단계에서 누름을 가로채도 놓치지 않게 맨 먼저 받는 window 단계에서 받음 · ← 둘레 16px 까지(살짝 빗겨 누름)
+  if (back && window.mcBackLogOn) {
+    var bmP = null, bmSc = 0;
+    var bmLog = function (p) {
+      if (!p || p.done) return; p.done = true;
+      if (p.to) { clearTimeout(p.to); p.to = 0; }
+      if (p.clicked || p.moved) return;
+      try { if (window.mcBackLog) window.mcBackLog('back_miss', { how: p.hit + (p.clk ? 'clk' : ''), gap: p.gap, n: p.up >= 0 ? Math.min(100000, Date.now() - p.up) : -1 }); } catch (x) {}
+    };
+    window.addEventListener('scroll', function () { bmSc = Date.now(); }, { capture: true, passive: true });
+    back.addEventListener('click', function () { if (bmP && !bmP.done) { bmP.clicked = true; bmLog(bmP); } }, true);
+    // ★ (2026-11-27 19:00, 재검토 — fix270) ← 옆(제목 등)이 눌린 누름은 how 끝에 clk(예: barclk) — 일부러 누른 것과 '아무 반응 없음'을 기록에서 가릴 수 있게(종전엔 둘 다 bar 로 같았음)
+    window.addEventListener('click', function (e) { if (bmP && !bmP.done && !(e.target && back.contains(e.target))) bmP.clk = true; }, true);
+    window.addEventListener('touchstart', function (e) {
+      try {
+        if (bmP && !bmP.done) bmLog(bmP); // 앞 누름은 click 없이 끝났음(빗나감) — 지금 남김
+        bmP = null;
+        var t = e.touches && e.touches[0]; if (!t || e.touches.length > 1) return;
+        var r = back.getBoundingClientRect();
+        if (!(r.width > 0 && t.clientX >= r.left - 16 && t.clientX <= r.right + 16 && t.clientY >= r.top - 16 && t.clientY <= r.bottom + 16)) return;
+        var tg = e.target, now = Date.now();
+        var p = { x: t.clientX, y: t.clientY, up: -1, moved: false, clicked: false, done: false,
+          hit: (tg && back.contains && back.contains(tg)) ? 'btn' : ((tg && tg.closest && tg.closest('.mcv-bar')) ? 'bar' : 'other'),
+          gap: bmSc ? Math.min(100000, now - bmSc) : -1, to: 0 };
+        p.to = setTimeout(function () { p.to = 0; bmLog(p); }, 1200);
+        bmP = p;
+      } catch (x) {}
+    }, { capture: true, passive: true });
+    window.addEventListener('touchmove', function (e) { var t = e.touches && e.touches[0]; if (bmP && !bmP.done && t && (Math.abs(t.clientX - bmP.x) > 10 || Math.abs(t.clientY - bmP.y) > 10)) bmP.moved = true; }, { capture: true, passive: true });
+    window.addEventListener('touchend', function () { if (bmP && !bmP.done && bmP.up < 0) bmP.up = Date.now(); }, { capture: true, passive: true });
+    window.addEventListener('pagehide', function () { if (bmP && !bmP.done) bmLog(bmP); }); // 빗나간 뒤 바로 다른 앱·탭으로 가도 남김(← 로 떠난 경우는 clicked 라 안 남음)
+  }
   var more = $id('mcvMore'), morePop = $id('mcvMorePop');
   if (more) more.addEventListener('click', function () { togglePop(more, morePop); });
 

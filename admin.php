@@ -22,6 +22,33 @@ if (empty($_SESSION['user_id']) || !isset($_SESSION['user_group']) || trim((stri
     exit;
 }
 
+// ★ (2026-12-02 08:12, 펜닐 요청) 대시보드 README [전체 보기] — 관리자만(바로 위 확인), README.md 전체를 글자 그대로(text/plain) 보냄 · 화면에는 textContent 로 넣음
+if (isset($_GET['ajax_readme'])) {
+    header('Content-Type: text/plain; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: no-store');
+    $__rf = __DIR__ . '/README.md';
+    if (is_file($__rf)) readfile($__rf); else http_response_code(404);
+    exit;
+}
+
+// ★ (2026-12-02 08:25, 펜닐 요청) 보안 — GeoIP 데이터 소스 [지금 확인]: 고른 소스 하나로 8.8.8.8 을 바로 조회(캐시 안 씀·안 남김, 판정·설정은 그대로)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'geoip_test') {
+    header('Content-Type: application/json; charset=utf-8');
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) { echo json_encode(['error' => 'csrf']); exit; }
+    $__gs = (string)($_POST['source'] ?? '');
+    if (!in_array($__gs, ['api', 'mmdb', 'dat', 'csv'], true)) { echo json_encode(['error' => 'source']); exit; }
+    require_once __DIR__ . '/ip_block.php';
+    @set_time_limit(60);
+    $__gr = (new IPBlocker(__DIR__ . '/src/ip_block_settings.json'))->geoipTest($__gs, '8.8.8.8');
+    $__gr['ip'] = '8.8.8.8'; $__gr['expect'] = 'US';
+    $__gn = (new IPBlocker(__DIR__ . '/src/ip_block_settings.json'))->geoipNotes()[$__gs] ?? []; // ★ (2026-12-02 10:41 fix277) 마지막 성공·실패
+    $__gr['ok_at'] = !empty($__gn['ok']) ? date('Y-m-d H:i', (int)$__gn['ok']) : '—';
+    $__gr['fail_at'] = !empty($__gn['fail']) ? date('Y-m-d H:i', (int)$__gn['fail']) : '—';
+    echo json_encode($__gr, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
+
 // ✅ admin.php는 전체 $base_dirs 기준으로 동작 (bidx 무관)
 // 개별 bidx는 사용하지 않음
 
@@ -2463,7 +2490,9 @@ if (isset($_POST['mode']) && $_POST['mode'] === 'security_settings') {
         'block_unknown' => isset($_POST['block_unknown'])
     ];
     
+    $__gold = $blocker->getSettings(); // ★ (2026-12-02 08:43, 펜닐 요청 — fix276) GeoIP 소스·파일 경로를 바꾸면 판정 기억을 비움(전에는 24시간 동안 예전 소스의 판정이 쓰였음)
     $blocker->saveSettings($settings);
+    foreach (['geoip_source', 'geoip_mmdb_path', 'geoip_dat_path', 'geoip_csv_path'] as $__gk) { if ((string)($__gold[$__gk] ?? '') !== (string)$settings[$__gk]) { $blocker->clearIPCache(); break; } }
     $_SESSION['admin_message'] = "✅ " . __("adm_security_saved");
     header("Location: " . $_SERVER['PHP_SELF'] . "#security");
     exit;
@@ -3381,8 +3410,8 @@ foreach ($yearly_stats as $year => $stat):
 
 <!-- 📋 README.md -->
 <div class="info-card mt-4">
-<div class="card-header">📋 README.md</div>
-<div class="card-body p-3 text-left mc-noico" style="max-height:250px;overflow-y:auto"><?php /* ★ (2026-10-31) mc-noico: README 본문 이모지는 선 아이콘으로 안 바꿈(문서 내용 그대로) */ ?>
+<div class="card-header">📋 README.md<?php if (file_exists("README.md")) { ?> <button type="button" id="mcReadmeAll" class="btn btn-sm btn-outline-secondary py-0 float-right"><?php echo h(__("adm_readme_full")); ?></button><?php } ?></div><?php /* ★ (2026-12-02 08:12, 펜닐 요청) 평소엔 앞부분만, [전체 보기]를 누를 때만 전체를 불러옴(README 약 800KB — 대시보드가 늘 무거워지지 않게) */ ?>
+<div class="card-body p-3 text-left mc-noico" id="mcReadmeBox" style="max-height:250px;overflow-y:auto"><?php /* ★ (2026-10-31) mc-noico: README 본문 이모지는 선 아이콘으로 안 바꿈(문서 내용 그대로) */ ?>
 <?php
 if(file_exists("README.md")){
     $rm = file_get_contents("README.md");
@@ -3390,10 +3419,26 @@ if(file_exists("README.md")){
     $sp = strpos($rm, '현재 버전');
     if ($sp !== false) { $ls = strrpos(substr($rm, 0, $sp), "\n"); $sp = ($ls === false) ? 0 : $ls + 1; }
     $part = ($sp !== false) ? mb_strcut($rm, $sp, 4000, 'UTF-8') : '';
-    echo $part !== '' ? '<div style="white-space:pre-wrap;font-size:12px">' . h($part) . ' …</div>' : "...";
+    echo $part !== '' ? '<div id="mcReadmeText" style="white-space:pre-wrap;font-size:12px">' . h($part) . ' …</div>' : '<div id="mcReadmeText" style="white-space:pre-wrap;font-size:12px">...</div>';
 }else echo "<p class='text-muted'>README.md not found.</p>";
 ?>
 </div></div>
+<script>
+// ★ (2026-12-02 08:12, 펜닐 요청) README [전체 보기] — 누르면 전체를 불러와 같은 칸에 글자 그대로(textContent)
+(function () {
+  var b = document.getElementById('mcReadmeAll'), t = document.getElementById('mcReadmeText'), box = document.getElementById('mcReadmeBox');
+  if (!b || !t) return;
+  var label = b.textContent;
+  b.addEventListener('click', function () {
+    if (b.disabled) return;
+    b.disabled = true; b.textContent = <?php echo json_encode(__("adm_readme_loading"), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
+    fetch('admin.php?ajax_readme=1', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+      .then(function (s) { t.textContent = s; if (box) box.scrollTop = 0; b.style.display = 'none'; })
+      .catch(function () { b.disabled = false; b.textContent = label; alert(<?php echo json_encode(__("adm_readme_fail"), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>); });
+  });
+})();
+</script>
 
 </div></div>
 
@@ -9569,6 +9614,103 @@ $currentCountry = $ipBlocker->getCountryByIP($currentIP);
                placeholder="<?php echo __('adm_ph_geoip_csv'); ?>">
         <small class="text-muted"><?php echo __("adm_sec_csv_desc"); ?></small>
     </div>
+
+    <?php // ★ (2026-12-02 08:25, 펜닐 요청) 데이터 소스 상태 — 어디서 오는지·파일·데이터 날짜·정상인지(보기만, 저장된 설정 기준)
+    // ★ (2026-12-02 10:41, 펜닐 요청 — fix277) 네 개를 다 늘어놓던 것 → 고른 소스 하나만 카드로(상태 머리 + 출처·파일·데이터 날짜·마지막 성공/실패 표), 라디오를 바꾸면 그 카드로
+    $__gst = $ipBlocker->geoipStatus(); $__gnt = $ipBlocker->geoipNotes(); $__now = time();
+    $__gdays = function ($ts) use ($__now) { return $ts ? (int)floor(($__now - $ts) / 86400) : -1; };
+    $__gdate = function ($ts) use ($__gdays) { return $ts ? h(date('Y-m-d', $ts)) . ' <span class="text-muted">(' . h(sprintf(__('adm_geo_st_days'), max(0, $__gdays($ts)))) . ')</span>' : ''; };
+    $__gsize = function ($b) { return $b >= 1048576 ? round($b / 1048576, 1) . 'MB' : max(1, round($b / 1024)) . 'KB'; };
+    $__gerr = ['layout' => 'adm_geo_st_layout', 'format' => 'adm_geo_st_format', 'open' => 'adm_geo_st_open', 'unreadable' => 'adm_geo_st_open', 'reader' => 'adm_geo_st_open'];
+    $__gstat = ['ok' => ['✔', 'text-success', 'adm_geo_st_s_ok'], 'warn' => ['⚠', 'text-warning', 'adm_geo_st_s_warn'], 'err' => ['✖', 'text-danger', 'adm_geo_st_s_err'], 'missing' => ['⚠', 'text-warning', 'adm_geo_st_s_missing'], 'new' => ['…', 'text-muted', 'adm_geo_st_s_new']];
+    ?>
+    <div class="mt-3 mc-geost" style="font-size:13px">
+    <?php foreach (['api', 'mmdb', 'dat', 'csv'] as $__s):
+        $__r = $__gst[$__s]; $__n = $__gnt[$__s] ?? []; $__ok = (int)($__n['ok'] ?? 0); $__fl = (int)($__n['fail'] ?? 0); $__warns = [];
+        if ($__s === 'api') {
+            if (!$__r['curl'] && !$__r['fopen']) { $__st = 'err'; $__warns[] = ['text-danger', __('adm_geo_st_no_http')]; }
+            elseif ($__fl > $__ok) { $__st = 'warn'; $__warns[] = ['text-warning', __('adm_geo_st_last_fail')]; }
+            else $__st = $__ok ? 'ok' : 'new';
+        } elseif (!$__r['exists']) { $__st = 'missing'; $__warns[] = ['text-warning', __('adm_geo_st_missing')]; }
+        elseif ($__r['ok'] === false) { $__st = 'err'; $__warns[] = ['text-danger', __($__gerr[$__r['err']] ?? 'adm_geo_st_open')]; }
+        else {
+            $__st = 'ok'; $__age = $__gdays($__s === 'csv' ? $__r['mtime'] : $__r['data_date']);
+            if (($__s === 'mmdb' && $__age > 35) || ($__s === 'csv' && $__age > 60) || ($__s === 'dat' && $__r['data_date'])) { $__st = 'warn'; $__warns[] = ['text-warning', __('adm_geo_st_old')]; }
+        }
+        if ($__s === 'dat' && !empty($__r['ext'])) $__warns[] = ['text-info', __('adm_geo_st_ext')];
+        $__sv = $__gstat[$__st];
+    ?>
+        <div class="mc-geocard border rounded px-3 py-2 bg-white" data-src="<?php echo h($__s); ?>"<?php echo $geoipSource === $__s ? '' : ' style="display:none"'; ?>>
+            <div class="d-flex align-items-center mb-1" style="gap:6px">
+                <strong class="mc-geo-stat <?php echo $__sv[1]; ?>"><?php echo $__sv[0] . ' ' . h(__($__sv[2])); ?></strong>
+                <span class="badge badge-light border mc-geo-unsaved" style="display:none"><?php echo h(__('adm_geo_st_unsaved')); ?></span>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 ml-auto mc-geo-test" data-src="<?php echo h($__s); ?>" style="white-space:nowrap"><?php echo h(__('adm_geo_st_test')); ?></button>
+            </div>
+            <table class="table table-sm table-borderless mb-0" style="font-size:13px"><tbody>
+                <tr><th class="text-muted font-weight-normal pl-0" style="width:6.5em;white-space:nowrap"><?php echo h(__('adm_geo_st_k_src')); ?></th><td style="word-break:break-all"><?php echo h(__('adm_geo_st_src_' . $__s)); ?></td></tr>
+                <?php if ($__s !== 'api'): ?>
+                <tr><th class="text-muted font-weight-normal pl-0"><?php echo h(__('adm_geo_st_k_file')); ?></th><td style="word-break:break-all"><?php if ($__r['exists']): ?><code><?php echo h($__r['path']); ?></code> · <?php echo h($__gsize($__r['size'])); ?><?php if (isset($__r['lines'])) echo ' · ' . h(sprintf(__('adm_geo_st_lines'), number_format($__r['lines']))); ?><?php else: ?><span class="text-muted"><?php echo h($__r['path']); ?></span><?php endif; ?></td></tr>
+                <?php endif; ?>
+                <tr><th class="text-muted font-weight-normal pl-0"><?php echo h(__('adm_geo_st_k_date')); ?></th><td><?php
+                    if ($__s === 'api') echo h(__('adm_geo_st_api_date'));
+                    elseif (!$__r['exists']) echo '—';
+                    elseif ($__r['data_date']) echo $__gdate($__r['data_date']);
+                    else echo h(__('adm_geo_st_nodate'));
+                ?></td></tr>
+                <?php if ($__s !== 'api' && $__r['exists']): ?>
+                <tr><th class="text-muted font-weight-normal pl-0"><?php echo h(__('adm_geo_st_k_fdate')); ?></th><td><?php echo $__gdate($__r['mtime']); ?></td></tr>
+                <?php if ($__r['info'] !== ''): ?><tr><th class="text-muted font-weight-normal pl-0"><?php echo h(__('adm_geo_st_k_info')); ?></th><td class="text-muted" style="word-break:break-all"><?php echo h($__r['info']); ?></td></tr><?php endif; ?>
+                <?php endif; ?>
+                <tr><th class="text-muted font-weight-normal pl-0"><?php echo h(__('adm_geo_st_k_ok')); ?></th><td class="mc-geo-okat"><?php echo $__ok ? h(date('Y-m-d H:i', $__ok)) : '—'; ?></td></tr>
+                <tr><th class="text-muted font-weight-normal pl-0"><?php echo h(__($__s === 'api' ? 'adm_geo_st_k_fail' : 'adm_geo_st_k_miss')); ?></th><td class="mc-geo-failat"><?php echo $__fl ? h(date('Y-m-d H:i', $__fl)) : '—'; ?></td></tr>
+            </tbody></table>
+            <?php foreach ($__warns as $__w): ?><div class="<?php echo $__w[0]; ?>"><?php echo ($__w[0] === 'text-info' ? 'ℹ ' : '⚠ ') . h($__w[1]); ?></div><?php endforeach; ?>
+            <div class="mc-geo-res" data-src="<?php echo h($__s); ?>"></div>
+        </div>
+    <?php endforeach; ?>
+        <small class="text-info d-block mt-1"><?php echo h(__('adm_geo_st_note')); ?></small>
+    </div>
+    <script>
+    // ★ (2026-12-02 08:25 · 10:41 fix277) 고른 소스의 카드만 보임 + [지금 확인](그 소스로 8.8.8.8 — 정상이면 US)
+    (function () {
+      var saved = <?php echo json_encode($geoipSource); ?>, tok = <?php echo json_encode(generate_csrf_token()); ?>;
+      var L = <?php echo json_encode(['ing' => __('adm_geo_st_testing'), 'none' => __('adm_geo_st_res_none'), 'fb' => __('adm_geo_st_res_fallback'), 'rl' => __('adm_geo_st_rl'), 'fail' => __('adm_geo_st_res_fail'), 'okw' => '✔ ' . __('adm_geo_st_s_ok'), 'warnw' => '⚠ ' . __('adm_geo_st_s_warn')], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;
+      function show() {
+        var c = document.querySelector('input[name="geoip_source"]:checked'), v = c ? c.value : saved;
+        document.querySelectorAll('.mc-geocard').forEach(function (d) {
+          var on = d.getAttribute('data-src') === v; d.style.display = on ? '' : 'none';
+          var u = d.querySelector('.mc-geo-unsaved'); if (u) u.style.display = (on && v !== saved) ? '' : 'none';
+        });
+      }
+      document.querySelectorAll('input[name="geoip_source"]').forEach(function (r) { r.addEventListener('change', show); });
+      show();
+      document.querySelectorAll('.mc-geo-test').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var src = b.getAttribute('data-src'), card = b.closest('.mc-geocard'), out = card && card.querySelector('.mc-geo-res');
+          if (b.disabled || !out) return;
+          b.disabled = true; out.className = 'mc-geo-res text-muted mt-1'; out.textContent = L.ing;
+          var f = new FormData(); f.append('action', 'geoip_test'); f.append('source', src); f.append('csrf_token', tok);
+          fetch('admin.php', { method: 'POST', body: f, credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              if (d.error) throw new Error(d.error);
+              var n = d.note || {}, t = d.ip + ' → ' + (d.country || L.none) + ' (' + d.ms + 'ms)';
+              if (n.rl !== undefined) t += ' · ' + L.rl.replace('%d', n.rl);
+              if (n.err) t += ' · ' + n.err; else if (n.msg) t += ' · ' + n.msg; else if (src === 'api' && n.http && n.http !== 200) t += ' · HTTP ' + n.http;
+              if (!d.country && src !== 'api') t += ' — ' + L.fb;
+              out.className = 'mc-geo-res mt-1 ' + (d.country === d.expect ? 'text-success' : 'text-danger');
+              out.textContent = (d.country === d.expect ? '✔ ' : '⚠ ') + t;
+              var a = card.querySelector('.mc-geo-okat'), z = card.querySelector('.mc-geo-failat');
+              if (a && d.ok_at) a.textContent = d.ok_at; if (z && d.fail_at) z.textContent = d.fail_at;
+              var hs = card.querySelector('.mc-geo-stat'); // 외부 API 는 머리 상태도 이번 결과로(파일 소스는 파일 상태라 그대로)
+              if (src === 'api' && hs) { hs.className = 'mc-geo-stat ' + (d.country ? 'text-success' : 'text-warning'); hs.textContent = d.country ? L.okw : L.warnw; }
+            })
+            .catch(function (e) { out.className = 'mc-geo-res text-danger mt-1'; out.textContent = '⚠ ' + L.fail + (e && e.message ? ' (' + e.message + ')' : ''); })
+            .then(function () { b.disabled = false; });
+        });
+      });
+    })();
+    </script>
     
     <!-- Block UNKNOWN IPs -->
     <div class="custom-control custom-checkbox mt-2">
@@ -9584,22 +9726,24 @@ $currentCountry = $ipBlocker->getCountryByIP($currentIP);
 <hr>
 
 <!-- Country settings -->
+<style>/* ★ (2026-12-04 12:52, 펜닐 제보 — fix280) 비어 있는 국가 칸의 예시 글이 값처럼 보여 — 더 연하게·기울임, 글도 '비어 있음 · 예: …' */
+.mc-cc-input::placeholder{color:#c4c9ce;font-style:italic;opacity:1}</style>
 <div class="row">
     <div class="col-md-6" id="blocked_countries_group">
         <div class="form-group">
             <label><strong><?php echo __("adm_sec_blocked_countries"); ?></strong> <small class="text-muted"><?php echo __("adm_sec_country_format"); ?></small></label>
-            <input type="text" class="form-control" name="blocked_countries" 
+            <input type="text" class="form-control mc-cc-input" name="blocked_countries" 
                    value="<?php echo h(implode(',', $ipBlockSettings['blocked_countries'] ?? [])); ?>"
-                   placeholder="CN,RU,KP">
+                   placeholder="<?php echo h(__('adm_sec_cc_ph_block')); ?>">
             <small class="text-muted"><?php echo __("adm_sec_country_examples"); ?></small>
         </div>
     </div>
     <div class="col-md-6" id="allowed_countries_group">
         <div class="form-group">
             <label><strong><?php echo __("adm_sec_allowed_countries"); ?></strong> <small class="text-muted"><?php echo __("adm_sec_country_format"); ?></small></label>
-            <input type="text" class="form-control" name="allowed_countries" 
+            <input type="text" class="form-control mc-cc-input" name="allowed_countries" 
                    value="<?php echo h(implode(',', $ipBlockSettings['allowed_countries'] ?? [])); ?>"
-                   placeholder="KR,US,JP">
+                   placeholder="<?php echo h(__('adm_sec_cc_ph_allow')); ?>">
             <small class="text-muted"><?php echo __("adm_sec_whitelist_examples"); ?></small>
         </div>
     </div>
@@ -9774,9 +9918,20 @@ $currentCountry = $ipBlocker->getCountryByIP($currentIP);
 <div class="collapse" id="countryCodesCollapse">
 <div class="card-body p-3">
     <div class="mb-3 d-flex justify-content-between align-items-center flex-wrap">
-        <small class="text-muted"><?php echo __("adm_sec_click_country_help"); ?></small>
+        <small class="text-muted"><?php echo __("adm_sec_click_country_help"); ?><br><?php echo h(sprintf(__('adm_geo_ref_basis'), IPBlocker::COUNTRY_LIST_CHECKED)); /* ★ (2026-12-02 08:25, 펜닐 요청) 목록 기준 */ ?></small>
         <div class="btn-group btn-group-sm mt-1">
             <button type="button" class="btn btn-outline-secondary" onclick="toggleAllCountryButtons(false)"><?php echo __("adm_btn_deselect_all_items"); ?></button>
+        </div>
+    </div>
+    <?php /* ★ (2026-12-04 13:25, 펜닐 요청 — fix281) 차단·허용 모드를 둘 다 켰을 때만 — 국가를 누르면 어느 칸에 넣을지 고름(전에는 늘 허용 칸) */ ?>
+    <div id="mcCcTarget" class="mb-2" style="display:none;font-size:13px">
+        <div class="custom-control custom-radio custom-control-inline">
+            <input type="radio" class="custom-control-input" id="mcCcTgtAllow" name="mc_cc_target" value="allow" checked form="mcCcNoForm">
+            <label class="custom-control-label" for="mcCcTgtAllow"><?php echo h(__('adm_sec_cc_tgt_allow')); ?></label>
+        </div>
+        <div class="custom-control custom-radio custom-control-inline">
+            <input type="radio" class="custom-control-input" id="mcCcTgtBlock" name="mc_cc_target" value="block" form="mcCcNoForm">
+            <label class="custom-control-label" for="mcCcTgtBlock"><?php echo h(__('adm_sec_cc_tgt_block')); ?></label>
         </div>
     </div>
     
@@ -10164,7 +10319,12 @@ $blocker->clearLoginAttempts($ip);</code></pre>
     const modeBlockCountries = document.getElementById('mode_block_countries');
     const modeAllowCountries = document.getElementById('mode_allow_countries');
     
+    const tgtBox = document.getElementById('mcCcTarget'), tgtBlock = document.getElementById('mcCcTgtBlock');
     function getTargetInput() {
+        // ★ (2026-12-04 13:25 fix281) 둘 다 켜져 있으면 참조 위 [허용 국가 선택 / 차단 국가 선택] 을 따름
+        if (modeAllowCountries && modeAllowCountries.checked && modeBlockCountries && modeBlockCountries.checked) {
+            return (tgtBlock && tgtBlock.checked) ? blockedInput : allowedInput;
+        }
         // 허용 모드가 체크되어 있으면 허용 입력창, 아니면 차단 입력창
         if (modeAllowCountries && modeAllowCountries.checked) {
             return allowedInput;
@@ -10183,8 +10343,14 @@ $blocker->clearLoginAttempts($ip);</code></pre>
     }
     
     function updateButtonStates() {
-        const blockedList = getCountryList(blockedInput);
-        const allowedList = getCountryList(allowedInput);
+        if (tgtBox) tgtBox.style.display = (modeAllowCountries && modeAllowCountries.checked && modeBlockCountries && modeBlockCountries.checked) ? '' : 'none'; // ★ fix281
+        // ★ (2026-12-04 09:25, 펜닐 제보 — fix279) 켜진 모드의 목록만 표시 — 전에는 꺼진 모드(예: 국가만 허용이 꺼져 있는데 허용 칸의 KR)도 색이 칠해져
+        //   '특정 국가 차단'을 골라도 참조 목록이 허용 쪽을 보여 줌. 둘 다 꺼져 있으면 누를 때 들어가는 차단 칸 기준
+        let blockOn = modeBlockCountries ? modeBlockCountries.checked : true;
+        const allowOn = modeAllowCountries ? modeAllowCountries.checked : true;
+        if (!blockOn && !allowOn) blockOn = true;
+        const blockedList = blockOn ? getCountryList(blockedInput) : [];
+        const allowedList = allowOn ? getCountryList(allowedInput) : [];
         
         document.querySelectorAll('.country-select-btn').forEach(btn => {
             const code = btn.dataset.code;
@@ -10245,9 +10411,17 @@ $blocker->clearLoginAttempts($ip);</code></pre>
     // 모드 변경 시에도 업데이트
     if (modeBlockCountries) modeBlockCountries.addEventListener('change', updateButtonStates);
     if (modeAllowCountries) modeAllowCountries.addEventListener('change', updateButtonStates);
+    // ★ (2026-12-04 13:53, 펜닐 요청 — fix282) '모두 선택 해제'는 지금 국가를 넣는 칸만 비움(켜진 모드, 둘 다면 고른 쪽) — 전에는 차단·허용 칸을 둘 다 비웠음
+    window.mcCcClearTarget = function () {
+        const t = getTargetInput(); if (!t) return;
+        t.value = '';
+        t.dispatchEvent(new Event('input', { bubbles: true })); // 색·저장 막대가 따라오게
+        updateButtonStates();
+    };
 })();
 
 function toggleAllCountryButtons(select) {
+    if (window.mcCcClearTarget) { window.mcCcClearTarget(); return; } // ★ (2026-12-04 13:53 fix282) 넣는 칸만 — 아래는 예전 방식(스크립트가 없을 때만)
     // 모두 선택 해제
     document.querySelector('input[name="blocked_countries"]').value = '';
     document.querySelector('input[name="allowed_countries"]').value = '';

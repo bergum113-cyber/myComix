@@ -2115,6 +2115,7 @@ async function initBook() {
     }
     // 진행 저장
     async function saveProgress(cfi, percent) {
+        try { sessionStorage.setItem('mycomix_marks_dirty', '1'); } catch (_d) {} // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 목록(폴더 화면 카드 %·북마크)으로 돌아가면 다시 읽게 — 만화 뷰어와 같은 표시
         try {
             await fetch('epub_viewer.php?action=save_progress&bidx=<?php echo $current_bidx; ?>', {
                 method: 'POST',
@@ -2235,6 +2236,7 @@ async function initBook() {
     
     // 진행률 즉시 저장 (비콘)
     function saveProgressBeacon() {
+        try { sessionStorage.setItem('mycomix_marks_dirty', '1'); } catch (_d) {} // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 목록(폴더 화면 카드 %·북마크)으로 돌아가면 다시 읽게 — 만화 뷰어와 같은 표시
         if (rendition && rendition.location && rendition.location.start) {
             const loc = rendition.location;
             const cfi = loc.start.cfi;

@@ -9886,6 +9886,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (sessionStorage.getItem('mycomix_marks_dirty')) {
                 sessionStorage.removeItem('mycomix_marks_dirty');
                 setTimeout(refreshBookmarkTable, 700);
+                setTimeout(refreshBookmarkTable, 2500); // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 저장이 늦게 닿는 경우(탭을 오래 비운 뒤 등) 한 번 더
             }
         } catch(err){}
         // ✅ viewer에서 변경된 즐겨찾기 상태 동기화 (bfcache 복원 시)
@@ -10139,6 +10140,18 @@ function refreshBookmarkTable() {
                         });
                     });
                 } catch (_e2) {}
+                // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 텍스트·전자책 카드의 읽은 % 배지도 최신으로(같은 주소 카드끼리) — 전에는 새로고침해야 바뀌었음
+                try {
+                    var _pm = {};
+                    doc.querySelectorAll('a[href^="txt_viewer.php"], a[href^="epub_viewer.php"]').forEach(function (a) { var b = a.querySelector('.badge-progress'); _pm[a.getAttribute('href')] = b ? b.outerHTML : ''; });
+                    document.querySelectorAll('a[href^="txt_viewer.php"], a[href^="epub_viewer.php"]').forEach(function (a) {
+                        var k = a.getAttribute('href'); if (!Object.prototype.hasOwnProperty.call(_pm, k)) return;
+                        var b = a.querySelector('.badge-progress'), nh = _pm[k];
+                        if (b && nh) { if (b.outerHTML !== nh) b.outerHTML = nh; }
+                        else if (b && !nh) b.remove();
+                        else if (!b && nh) { var ft = a.querySelector('.badge-filetype'); if (ft) ft.insertAdjacentHTML('afterend', nh); }
+                    });
+                } catch (_e4) {}
                 // ★ (2026-11-03 14:38) 폴더 화면 '이어 읽기'(노란 단추)도 최신으로 — 읽고 뒤로 오면 새로고침해야 바뀌었음(배지와 같은 방식)
                 try {
                     var _cf = doc.getElementById('mcContinue'), _cc = document.getElementById('mcContinue');

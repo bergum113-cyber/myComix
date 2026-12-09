@@ -648,6 +648,9 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     if (!d) return;
     try { sessionStorage.removeItem('mc_lib_dirty'); } catch (x) {}
     if (e.persisted || navType() === 'back_forward') setTimeout(refreshProgress, 600);
+    // ★ (2026-12-09 08:26, 펜닐 제보 — fix283) 탭을 오래 비운 뒤(사생활 보호) 뷰어 ← 는 브라우저 뒤로 대신 주소로 다시 열기(location.replace)라 새로 그려짐 —
+    //   이때 뷰어의 위치 저장(sendBeacon)이 화면 그리기보다 늦게 닿으면 예전 % 가 그대로 남았음 → 표시가 있으면 새로 그린 경우에도 두 번(0.7초·2.5초) 다시 읽음
+    else { setTimeout(refreshProgress, 700); setTimeout(refreshProgress, 2500); }
   });
   // ★ (2026-11-02 16:18) 새로고침하지 않고 권마다 %·✓·이어 볼 쪽 주소, '읽음 N/M', 이어보기 단추만 바꿈(스크롤·보기 방식 그대로)
   var PROG_URL = <?php echo json_encode('series.php?sid=' . (int)$sid . '&bidx=' . (int)$bidx . '&prog=1', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;

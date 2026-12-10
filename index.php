@@ -9886,7 +9886,6 @@ document.addEventListener('DOMContentLoaded', function() {
             if (sessionStorage.getItem('mycomix_marks_dirty')) {
                 sessionStorage.removeItem('mycomix_marks_dirty');
                 setTimeout(refreshBookmarkTable, 700);
-                setTimeout(refreshBookmarkTable, 2500); // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 저장이 늦게 닿는 경우(탭을 오래 비운 뒤 등) 한 번 더
             }
         } catch(err){}
         // ✅ viewer에서 변경된 즐겨찾기 상태 동기화 (bfcache 복원 시)
@@ -10140,7 +10139,7 @@ function refreshBookmarkTable() {
                         });
                     });
                 } catch (_e2) {}
-                // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 텍스트·전자책 카드의 읽은 % 배지도 최신으로(같은 주소 카드끼리) — 전에는 새로고침해야 바뀌었음
+                // ★ (2026-12-10 13:55, 펜닐 요청 — v2.5.13) 텍스트·전자책 카드의 읽은 % 배지도 새로 받은 화면 그대로(같은 주소 카드끼리, 배지만) — 전에는 새로 열어야 바뀌었음
                 try {
                     var _pm = {};
                     doc.querySelectorAll('a[href^="txt_viewer.php"], a[href^="epub_viewer.php"]').forEach(function (a) { var b = a.querySelector('.badge-progress'); _pm[a.getAttribute('href')] = b ? b.outerHTML : ''; });

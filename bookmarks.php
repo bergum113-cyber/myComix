@@ -575,38 +575,18 @@ if ($_mc_thumb_css !== ''): ?>
   //  (표시는 지우지 않음 — 목록 화면도 같은 표시로 다시 읽어야 함)
   window.addEventListener('pageshow', function (e) {
     try { if (e.persisted && sessionStorage.getItem('mycomix_marks_dirty')) location.reload(); } catch (x) {}
-    // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 새로 그려진 경우(탭을 오래 비운 뒤 뷰어 ← 는 주소로 다시 열기)에도 — 뷰어의 저장이 늦게 닿으면 예전 쪽·% 가 남았음
-    //   → 0.7초·2.5초 뒤 이 화면을 다시 받아 칸마다 항목 목록만 바꿈(보기 방식·보던 쪽 번호 그대로)
-    try { if (!e.persisted && sessionStorage.getItem('mycomix_marks_dirty')) { setTimeout(bmRefresh, 700); setTimeout(bmRefresh, 2500); } } catch (x) {}
-  });
-  function bmRefresh() {
-    fetch(location.href, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
-      if (!t) return;
-      var doc = new DOMParser().parseFromString(t, 'text/html');
-      var fs = doc.querySelectorAll('.bm-sec'), cs = document.querySelectorAll('.bm-sec');
-      if (fs.length !== cs.length) return; // 칸 구성이 바뀌었으면 손대지 않음
-      for (var i = 0; i < cs.length; i++) {
-        if (fs[i].getAttribute('data-type') !== cs[i].getAttribute('data-type')) return;
-        var fi = fs[i].querySelector('.bm-items'), ci = cs[i].querySelector('.bm-items');
-        if (!fi || !ci || fi.innerHTML === ci.innerHTML) continue;
-        // ★ (2026-12-09 09:53 fix285) 바꾸기 전 '본 표시'(mc-vis)·주황 테두리(mc-viewed, js/mc-seen.js)를 기억했다가 같은 항목에 다시 — 전에는 다시 읽으면 사라졌음
-        var vk = {}, vw = {}, key = function (it) { var l = it.querySelector('.bm-link'); return it.getAttribute('data-mcli') || (l ? l.getAttribute('href') : '') || ''; };
-        ci.querySelectorAll('.bm-item').forEach(function (it) { var k = key(it); if (!k) return; var l = it.querySelector('.bm-link'); if (l && l.classList.contains('mc-vis')) vk[k] = 1; if (it.classList.contains('mc-viewed')) vw[k] = 1; });
-        ci.innerHTML = fi.innerHTML;
-        ci.querySelectorAll('.bm-item').forEach(function (it) {
-          var k = key(it); if (!k) return; var l = it.querySelector('.bm-link');
-          if (vk[k] && l) l.classList.add('mc-vis');
-          if (vw[k]) { // 테두리는 처음 보인 뒤 유지 시간까지만(남은 시간만큼) — 0 이면 계속(mc-seen 과 같음)
-            var hs = document.querySelector('script[data-hold]'), hd = hs ? (parseFloat(hs.getAttribute('data-hold')) || 0) * 1000 : 2000, left = hd - (window.performance ? performance.now() : 0);
-            if (hd <= 0) it.classList.add('mc-viewed'); else if (left > 0) { it.classList.add('mc-viewed'); setTimeout(function () { it.classList.remove('mc-viewed'); }, left); }
-          }
-        });
-        var fc = fs[i].querySelector('.bm-cnt'), cc = cs[i].querySelector('.bm-cnt'); if (fc && cc) cc.textContent = fc.textContent;
-        var fe = fs[i].querySelector('.bm-sec-empty'), ce = cs[i].querySelector('.bm-sec-empty'); if (fe && ce) ce.style.display = fe.style.display;
-        paginate(cs[i], parseInt(cs[i].getAttribute('data-page') || '1', 10));
+    // ★ (2026-12-10 13:55, 펜닐 요청 — v2.5.13) 보관 화면이 아니라 새로 그려진 경우도 — 탭을 오래 비운 뒤 뷰어 ← 는 주소로 다시 열기(이전 화면 = 뷰어),
+    //   보관 화면이 버려진 뒤로가기(back_forward)도 새로 그림 → 뷰어의 저장보다 먼저 그려져 예전 쪽·% 가 남았음
+    //   → 0.6초 뒤 한 번 새로고침(위 보관 화면 때와 같은 방법). 새로고침 뒤에는 'reload' 라 다시 하지 않음
+    try {
+      if (!e.persisted && sessionStorage.getItem('mycomix_marks_dirty')) {
+        var nt = ''; try { nt = performance.getEntriesByType('navigation')[0].type; } catch (y) {}
+        var rf = null; try { rf = document.referrer ? new URL(document.referrer) : null; } catch (y) {}
+        var fromV = nt === 'navigate' && rf && rf.origin === location.origin && /\/(viewer|txt_viewer|epub_viewer)\.php$/.test(rf.pathname);
+        if (nt === 'back_forward' || fromV) { window.mcBmReloading = true; setTimeout(function () { location.reload(); }, 600); }
       }
-    }).catch(function () {});
-  }
+    } catch (x) {}
+  });
 })();
 </script>
 <?php render_darkmode_script(); ?>

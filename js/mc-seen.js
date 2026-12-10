@@ -116,6 +116,7 @@
     // ★ (2026-11-14 18:06 fix160) 북마크는 보관 화면으로 돌아올 때 뷰어가 위치를 저장했으면(mycomix_marks_dirty) 스스로 새로 읽음(bookmarks.php)
     //   → 여기서 기억을 지우면 새로 읽힌 화면에 주황 테두리가 없음. 새로 읽을 화면이면 지우지 않고 넘김(새로 읽힌 뒤 표시하고 지움)
     try { if (e && e.persisted && document.querySelector('.bm-item') && sessionStorage.getItem('mycomix_marks_dirty')) return; } catch (x) {}
+    try { if (window.mcBmReloading && document.querySelector('.bm-item')) return; } catch (x) {} // ★ (2026-12-10 13:55 v2.5.13) 북마크가 0.6초 뒤 새로고침할 화면도 같게(bookmarks.php)
     apply(); restore(); consume();
   }); // 뒤로가기 복귀(bfcache)·새로 읽음 모두
 })();

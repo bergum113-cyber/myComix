@@ -1840,7 +1840,7 @@ render_viewer_i18n([
         return Math.max(0, Math.round((Date.now() - posAt) / 1000));
     }
     function saveProgress(percent, position) {
-        try { sessionStorage.setItem('mycomix_marks_dirty', '1'); } catch (_d) {} // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 목록(폴더 화면 카드 %·북마크)으로 돌아가면 다시 읽게 — 만화 뷰어와 같은 표시
+        try { sessionStorage.setItem('mycomix_marks_dirty', '1'); } catch (_d) {} // ★ (2026-12-10 13:55, 펜닐 요청 — v2.5.13) 돌아간 목록(폴더 화면 %·북마크)이 다시 읽게 — 만화 뷰어와 같은 표시
         const data = new FormData();
         data.append('file', FILE);
         data.append('percent', percent);
@@ -1979,7 +1979,7 @@ render_viewer_i18n([
     
     // 진행률 즉시 저장 (비콘) - 복원 중에는 저장 안 함
     function saveProgressBeacon() {
-        try { sessionStorage.setItem('mycomix_marks_dirty', '1'); } catch (_d) {} // ★ (2026-12-09 09:00, 펜닐 요청 — fix284) 목록(폴더 화면 카드 %·북마크)으로 돌아가면 다시 읽게 — 만화 뷰어와 같은 표시
+        try { sessionStorage.setItem('mycomix_marks_dirty', '1'); } catch (_d) {} // ★ (2026-12-10 13:55, 펜닐 요청 — v2.5.13) 돌아간 목록(폴더 화면 %·북마크)이 다시 읽게 — 만화 뷰어와 같은 표시
         if (isRestoring) return;
         const { percent, position } = getCurrentProgress();
         const data = new FormData();

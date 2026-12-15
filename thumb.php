@@ -195,6 +195,20 @@ if ($debug) {
     exit;
 }
 
+// ★ (2026-12-15 16:41, 펜닐 요청 — v2.5.13) bg=1: 작품 상세 배경용 큰 표지(긴 변 1200px — function.php mc_cover_bg_bytes). 위 경로·권한 검사를 지난 뒤에만.
+//   만들 수 없으면(동영상·그림 없음·실패) 아래 원래 썸네일 흐름 그대로(배경은 썸네일로 남음). bg 가 없는 요청은 아무것도 바뀌지 않음
+if (!empty($_GET['bg']) && $type === 'auto' && function_exists('mc_cover_bg_bytes')) {
+    $__bg = mc_cover_bg_bytes($filepath);
+    if (is_string($__bg) && $__bg !== '') {
+        header('Content-Type: image/jpeg');
+        header('Content-Length: ' . strlen($__bg));
+        header('Cache-Control: private, max-age=86400');
+        echo $__bg;
+        exit;
+    }
+    unset($__bg);
+}
+
 // ★ (2026-11-10 13:52, 펜닐 요청 — fix98) 관리자가 직접 고른 파일 표지(src/covers)가 있으면 그것을 먼저 — 폴더 표지(type=cover)는 그대로
 if ($type !== 'cover' && function_exists('mc_file_cover_path')) {
     $__fc = mc_file_cover_path($filepath);

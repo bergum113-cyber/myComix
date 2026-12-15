@@ -6375,6 +6375,10 @@ function mcAsUrl(u){
 	} catch(e){}
 	window.mcPosAge = function(){ sample(); return Math.max(0, Math.round((Date.now() - at) / 1000)); };
 })();
+// ★ (2026-12-15 00:22, 펜닐 제보·요청 — v2.5.13) 화면 높이 — 평소는 예전 그대로 innerHeight, 두 손가락으로 확대·축소 중(배율 ≠ 1)에만 레이아웃 높이(clientHeight)
+//   아이폰은 확대 배율에 따라 innerHeight 가 바뀌어(줄이면 몇 배로 커짐) 위치 저장의 '맨 아래(끝)'·'마지막 쪽' 판정이 잘못 맞을 수 있음
+//   (지금 붙어 있는 그림까지가 문서 끝이라, 크게 잡힌 화면 높이면 끝으로 보고 주소에 e 를 붙임 → 다시 열리면 책 끝으로 감)
+function mcVH(){ try { var v = window.visualViewport, ch = document.documentElement.clientHeight || 0, ih = window.innerHeight || 0; if ((v && Math.abs((v.scale || 1) - 1) > 0.02) || (ch > 0 && ih > ch * 1.15)) return ch || ih; } catch(e){} return window.innerHeight; } // ★ (2026-12-15 01:04, 펜닐 기록 파일 — v2.5.13) 1배 아래로 줄여도 배율이 1로 나와 화면 높이(ih)가 레이아웃 높이(ch)보다 15% 넘게 크면 확대·축소 중으로
 function sendAutosave(u){
 	try { if (typeof window.mcPosAge === 'function') u += '&pa=' + window.mcPosAge(); } catch(e){} // ★ fix180 위 설명
 	// ★ (2026-11-16 14:30, 펜닐 제보 — fix186) 기기 표시(이 브라우저 저장소 'mc_dev', 처음에 무작위로 만듦)·보낸 시각(이 기기 시계) — 늦게 도착한 같은 기기의 예전 저장을 서버가 가려냄(bookmark.php)
@@ -6438,12 +6442,12 @@ function autosave(){
 		try {
 			var _se = document.scrollingElement || document.documentElement, _lb = document.getElementById('lightgallery');
 			var _tot = _lb ? (parseInt(_lb.getAttribute('data-total'), 10) || 0) : 0;
-			if (_tot > 0 && (window.innerHeight + (window.scrollY || _se.scrollTop)) >= _se.scrollHeight - 60) {
+			if (_tot > 0 && (mcVH() + (window.scrollY || _se.scrollTop)) >= _se.scrollHeight - 60) { // ★ (2026-12-15 00:22, 펜닐 제보·요청 — v2.5.13) innerHeight → mcVH()(확대 중만 다름)
 				var _n = _tot - 1, _ids = ['image' + _n, 'image' + _n + '_left', 'image' + _n + '_right'], _seen = false, _ok = true;
 				for (var q = 0; q < _ids.length; q++) {
 					var _el = document.getElementById(_ids[q]); if (!_el) continue;
 					var _r = _el.getBoundingClientRect();
-					if (!_el.classList.contains('loaded') || _r.height <= 20 || _r.bottom > window.innerHeight + 60) { _ok = false; break; }
+					if (!_el.classList.contains('loaded') || _r.height <= 20 || _r.bottom > mcVH() + 60) { _ok = false; break; }
 					_seen = true;
 				}
 				if (_seen && _ok && cur !== 'image' + _n) { cur = 'image' + _n; _frac = -1; }
@@ -6515,7 +6519,7 @@ window.myComixCurrentHash = function(){
 		// 문서 맨 아래(끝페이지)인지: 끝이면 e 플래그를 붙여 복원 시 '바닥 고정'으로 정확히 복귀
 		var _sy = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
 		var _docH = Math.max(document.documentElement.scrollHeight || 0, document.body ? document.body.scrollHeight : 0);
-		var atBottom = (window.innerHeight + _sy) >= (_docH - 4);
+		var atBottom = (mcVH() + _sy) >= (_docH - 4); // ★ (2026-12-15 00:22, 펜닐 제보·요청 — v2.5.13) innerHeight → mcVH()(확대 중만 다름)
 		return cur ? ("#" + cur + (off > 0 ? ("o" + off) : "") + (atBottom ? "e" : "")) : "";
 <?php } elseif ($type == "pdf") { // ★ (2026-11-02 01:01) PDF 도 사생활 보호 복귀 때 보던 쪽·줄로(예전엔 위치 없이 돌아와 1쪽) ?>
 		var _ph = (typeof window.mcPdfHere === 'function') ? window.mcPdfHere() : null;
@@ -7187,6 +7191,205 @@ if (file) {
       }, 250);
     } catch (e) { /* 복원 실패는 무해: 최상단 유지 */ }
   })();
+<?php if ($mode === 'toon'): ?>
+  // ★ (2026-12-14 22:56, 펜닐 제보 — v2.5.13) 툰모드 보는 곳 붙잡기 — 아이폰(사파리·아이폰 크롬 = WebKit)은 '위쪽 그림이 늦게 커져도 보던 곳 유지'(스크롤 고정, overflow-anchor)가 없어
+  //   깊은 쪽(80쪽 등)으로 연 뒤 위쪽 쪽들이 느린 망에서 하나씩 불러와지며 커지면 화면이 점점 앞쪽(30·46쪽…)으로 밀렸음. 위 위치 맞추기는
+  //   보던 쪽이 뜨고 2번(0.5초) 그대로면 끝나서 그 뒤에 밀린 건 못 고침(재현: 시험 브라우저에서 스크롤 고정을 끄고 120쪽 책 80쪽 → 46쪽까지 밀림).
+  //   → 스크롤 고정이 없는 브라우저에서만: 화면 맨 위(위 막대 아래)에 걸친 그림과 그 위치를 기억해 두고, 그림 크기가 바뀌면 그만큼 스크롤을 옮겨 제자리.
+  //   스크롤 고정이 있는 브라우저(PC·안드로이드 크롬)는 아무것도 안 함(예전 그대로)
+  (function mcToonAnchor(){
+    try {
+      // ★ (2026-12-15 16:58, 펜닐 기록 파일·제보 — v2.5.13) 아이폰(iOS 27 크롬)은 스크롤 고정이 '있다'고 대답하지만 위쪽 그림이 커질 때 실제로 보정하지 않음
+      //   (기록: 손을 안 댔는데(t=0) 스크롤 위치 그대로 문서만 커지며 71→69→66→63→59쪽 / 105쪽 이어보기 → '이어보기' 누르고 손가락 스크롤 → 103→97→91→87 → 48쪽에 저장).
+      //   이어보기 위치 맞추기(restoreToonPosition)는 손가락이 움직이면 멈추고, 이 붙잡기는 '있다'는 브라우저에서 꺼져 있어 아무도 안 지켰음.
+      //   → 아이폰·아이패드면 '있다'고 해도 켬 — 단 SOFT(보정만): 그림 크기가 바뀐 순간에 그 그림이 화면에서 실제로 밀린 만큼만 되돌림
+      //     (브라우저가 제대로 보정했으면 안 밀려 0 → 아무것도 안 함), 다른 코드가 스크롤을 옮기면 기준만 새로, 두 손가락 확대·축소는 아래 mcToonZoom 이 그대로 맡음.
+      //   PC·안드로이드 등(스크롤 고정이 있다고 하는 아이폰 밖)은 예전 그대로 아무것도 안 함
+      var SOFT = !!(window.CSS && CSS.supports && CSS.supports('overflow-anchor', 'auto'));
+      if (SOFT) { var _ua = navigator.userAgent || ''; if (!(/iP(hone|ad|od)/.test(_ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1))) return; }
+      var box = document.getElementById('lightgallery'); if (!box || !window.ResizeObserver) return;
+      var anc = null, ancTop = 0, ancY = 0, raf = 0;
+      // ★ (2026-12-14 23:50, 펜닐 제보 — v2.5.13) 두 손가락으로 작게 줄이면 위쪽 안 보이던 그림들이 한꺼번에 화면에 들어와 불러와짐 → 붙잡기가 있어도 2쪽 밀렸음(80→78, 붙잡기 전엔 80→34)
+      //   [왜] 스크롤 때 다시 고르는(pick) 순간에 이미 커진 위쪽 그림 때문에 밀린 자리를 '제자리'로 다시 적어 그만큼 놓쳤음
+      //   → 기준을 '그림 위치 + 그때 스크롤'로 적어 두고, 스크롤로 움직인 만큼을 뺀 나머지(= 그림 크기 변화로 밀린 만큼)만 되돌림. 다시 고르기 전에도 먼저 되돌림
+      function curY(){ return window.scrollY || window.pageYOffset || 0; }
+      function barB(){ try { var b = document.getElementById('mcvBar'); return b ? Math.max(0, b.getBoundingClientRect().bottom) : 0; } catch (e) { return 0; } }
+      // ★ (2026-12-14 23:30, 펜닐 요청 '알아서…' — v2.5.13) 지난번에 찾은 자리부터 앞뒤로 찾음 — 처음부터 다 훑으면 600쪽 책 550쪽에서 스크롤마다 2.7ms(최대 6.4ms, 폰 흉내 CPU 4배 느림)
+      var ai = 0;
+      function hit(e, t){ var r = e.getBoundingClientRect(); return (r.height > 0 && r.bottom > t + 1) ? r : null; }
+      function pick(keep){
+        if (!keep) fix(); // ★ (2026-12-14 23:50, 펜닐 제보 — v2.5.13) 다시 고르기 전에 그사이 그림 크기 변화로 밀린 만큼 먼저 되돌림
+        anc = null; var t = barB(), im = box.querySelectorAll('img[id^="image"]'), n = im.length; if (!n) return;
+        var i = Math.max(0, Math.min(ai, n - 1)), r;
+        if (im[i].getBoundingClientRect().bottom > t + 1) { while (i > 0 && im[i - 1].getBoundingClientRect().bottom > t + 1) i--; while (i < n - 1 && !hit(im[i], t)) i++; } // 지난 자리가 아직 아래에 있으면 위로 가며 맨 위 것(높이 0 인 그림은 건너뜀)
+        else { i++; while (i < n && !hit(im[i], t)) i++; if (i >= n) { for (i = 0; i < n && !hit(im[i], t); i++) {} } } // 아래로(못 찾으면 처음부터 — 예전과 같음)
+        if (i < n && (r = hit(im[i], t))) { anc = im[i]; ancTop = r.top; ancY = curY(); ai = i; }
+      }
+      // ★ (2026-12-15 00:08, 펜닐 요청 '다시 확인' — v2.5.13) 사람이 움직이는 중(손가락이 닿아 있음·스크롤/휠/키 직후·관성으로 흐르는 중)이나 부드러운 스크롤(▲ 맨 위로·키 이동) 중에는 붙잡지 않고 기준만 새로
+      //   [왜] 아이폰 흉내 시험: 80쪽으로 연 뒤 위쪽 그림이 불러와지는 동안 ▲(부드럽게 맨 위로)가 끝까지 못 가고 끊겼음 — 되돌리는 스크롤이 부드러운 스크롤·관성을 끊음
+      //   (붙잡기 전에도 위치 맞추기가 도는 동안은 같았으나, 붙잡기로 그 시간이 '위쪽 그림을 다 받을 때까지'로 길어짐). 가만히 볼 때 저절로 밀리는 것만 막으면 됨
+      var busyTill = 0, touching = 0, natN = 0; // natN: ★ (2026-12-15 17:31) SOFT — 브라우저가 스스로 보정한 횟수
+      function busy(){ return touching > 0 || Date.now() < busyTill; }
+      function poke(ms){ busyTill = Math.max(busyTill, Date.now() + ms); }
+      ['wheel', 'keydown', 'touchmove'].forEach(function(t){ window.addEventListener(t, function(){ poke(350); }, { passive: true, capture: true }); });
+      ['touchstart', 'touchend', 'touchcancel'].forEach(function(t){ window.addEventListener(t, function(e){ touching = (e.touches && e.touches.length) || 0; poke(350); if (SOFT) return; /* ★ (2026-12-15 16:58) 두 손가락은 mcToonZoom */ if (touching >= 2) pinchOn(); else if (pinch) pinchMaybeEnd(); }, { passive: true, capture: true }); });
+      // ★ (2026-12-15 00:22, 펜닐 제보·요청 — v2.5.13) 두 손가락으로 확대·축소하는 동안(손가락 2개 또는 확대 배율이 1이 아님) — 위 '움직이는 중'처럼 기준만 새로 하면 그사이 위쪽 그림이 커져 밀린 만큼을 놓침
+      //   → 밀린 만큼(pend)을 모아 두었다가, 손을 다 떼고 배율이 1로 돌아와 0.3초 조용하면 한 번에 되돌림(확대 중에 스크롤을 옮기면 제스처와 부딪힐 수 있어 미룸)
+      //   + 기록(속도 기록이 켜져 있을 때만, src/perf/날짜.log 의 k:"u" ev:tz_…): 시작·끝·끝 1.5초 뒤 쪽 / 확대 중·직후 화면 숨김 / 확대 중·직후 새로 열림
+      var pinch = false, pend = 0, pinT = 0, pinS = null, pinEndT = 0;
+      // ★ (2026-12-15 01:04, 펜닐 기록 파일 — v2.5.13) 아이폰은 1배 아래로 줄일 때 배율(scale)을 1로 알려 줌(기록: sc=1 인데 ih=1410·ch=841) → 화면 높이(innerHeight)가 레이아웃 높이(clientHeight)와 15% 넘게 달라도 확대·축소 중으로 봄
+      function zoomed(){ var v = window.visualViewport; if (v && Math.abs((v.scale || 1) - 1) > 0.02) return true; var ch = document.documentElement.clientHeight || 0, ih = window.innerHeight || 0; return !!(ch > 0 && ih > 0 && (ih > ch * 1.15 || ih < ch * 0.87)); }
+      function here(){ // 지금 위 막대 아래 첫 그림(쪽 번호·그 안 위치) + 기록용 숫자
+        var t = barB(), im = box.querySelectorAll('img[id^="image"]'), pg = -1, off = 0, ld = 0;
+        for (var i = 0; i < im.length; i++) { if (im[i].classList.contains('loaded')) ld++; if (pg < 0) { var r = im[i].getBoundingClientRect(); if (r.height > 0 && r.bottom > t + 1) { var m = im[i].id.match(/^image(\d+)/); pg = m ? +m[1] : -1; off = Math.round(t - r.top); } } }
+        var de = document.documentElement, v = window.visualViewport;
+        return { pg: pg, off: off, msg: 'y=' + Math.round(curY()) + '|off=' + off + '|ih=' + Math.round(window.innerHeight || 0) + '|ch=' + (de.clientHeight || 0) + '|dh=' + Math.round(Math.max(de.scrollHeight || 0, document.body ? document.body.scrollHeight : 0)) + '|ld=' + ld + '/' + im.length + '/' + (box.getAttribute('data-total') || '?') + '|pend=' + Math.round(pend) + '|t=' + touching, sc: v ? Math.round((v.scale || 1) * 100) / 100 : 1 };
+      }
+      function lg(ev, extra){ try { var h = here(), d = { n: h.pg, sc: h.sc, h: String(location.hash || '').slice(0, 30), msg: (extra ? extra + '|' : '') + h.msg }; if (pinS) d.gap = Date.now() - pinS.t; if (window.mcEvLog) window.mcEvLog(ev, d); } catch (e) {} }
+      function pinchOn(){ if (pinch) return; pinch = true; pend = 0; try { var h = here(); pinS = { t: Date.now(), pg: h.pg, off: h.off, hash: String(location.hash || '') }; sessionStorage.setItem('mc_tz', JSON.stringify({ t: pinS.t, pg: h.pg, hash: pinS.hash })); } catch (e) {} lg('tz_s'); }
+      function pinchMaybeEnd(){
+        clearTimeout(pinT);
+        pinT = setTimeout(function(){
+          if (!pinch || touching > 0 || zoomed()) { if (pinch) pinchMaybeEnd(); return; } // 아직 손가락이 있거나 배율이 1이 아니면 다시 기다림
+          fix(true); // 마지막으로 밀린 만큼까지 모음
+          var d = pend; pend = 0; pinch = false;
+          if (Math.abs(d) >= 1 && curY() > 0) window.scrollBy(0, d);
+          if (anc) { ancTop = anc.getBoundingClientRect().top; ancY = curY(); }
+          pinEndT = Date.now(); busyTill = 0; // 되돌린 스크롤을 '움직이는 중'으로 치지 않게
+          lg('tz_e', 'from=' + (pinS ? pinS.pg + '/' + pinS.off : '?') + '|fix=' + Math.round(d));
+          setTimeout(function(){ lg('tz_e2', 'from=' + (pinS ? pinS.pg + '/' + pinS.off : '?')); try { sessionStorage.removeItem('mc_tz'); } catch (e) {} pinS = null; }, 1500);
+        }, 300);
+      }
+      if (!SOFT) { // ★ (2026-12-15 16:58) SOFT 면 확대·축소 처리·tz_ 기록은 mcToonZoom 이 함(두 번 하지 않게)
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', function(){ if (zoomed()) pinchOn(); else if (pinch && touching === 0) pinchMaybeEnd(); });
+      function hidLog(){ if (pinch || (pinEndT && Date.now() - pinEndT < 5000)) lg('tz_hid', 'vs=' + document.visibilityState); }
+      document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden') hidLog(); });
+      window.addEventListener('pagehide', hidLog);
+      try { // 확대 중·직후(1분 안)에 이 화면이 새로 열렸으면(아이폰이 메모리 때문에 탭을 다시 읽는 등) 그 사실을 기록 — 기록 스크립트(js/mc-ev.js)가 늦게 붙어 잠깐 기다림
+        var _z = JSON.parse(sessionStorage.getItem('mc_tz') || 'null');
+        if (_z && _z.t && Date.now() - _z.t < 60000) {
+          sessionStorage.removeItem('mc_tz');
+          var _nt = ''; try { _nt = String(performance.getEntriesByType('navigation')[0].type || ''); } catch (e) {}
+          var _k = 0, _w = setInterval(function(){ if (window.mcEvLog || ++_k > 50) { clearInterval(_w); lg('tz_rl', 'nt=' + _nt + '|age=' + (Date.now() - _z.t) + '|was=' + _z.pg + '|wash=' + String(_z.hash || '').slice(0, 24)); } }, 200);
+        }
+      } catch (e) {}
+      } // !SOFT
+      function wrapSmooth(o, k){ var f = o && o[k]; if (typeof f !== 'function') return; o[k] = function(a){ try { if (a && typeof a === 'object' && a.behavior === 'smooth') poke(400); } catch (e) {} var r = f.apply(this, arguments); if (SOFT && anc) { try { ancTop = anc.getBoundingClientRect().top; ancY = curY(); } catch (e) {} } /* ★ (2026-12-15 16:58) SOFT: 다른 코드(위치 맞추기·쪽 이동·확대 끝 되돌림)가 옮긴 스크롤은 기준만 새로 — 되돌리지 않게 */ return r; }; }
+      wrapSmooth(window, 'scrollTo'); wrapSmooth(window, 'scrollBy'); wrapSmooth(window, 'scroll'); try { wrapSmooth(Element.prototype, 'scrollIntoView'); } catch (e) {}
+      function later(){ if (Date.now() < busyTill) poke(200); /* 관성·부드러운 스크롤이 이어지는 동안 계속 '움직이는 중' */ if (!raf) raf = requestAnimationFrame(function(){ raf = 0; pick(); }); }
+      function fix(roE){
+        if (!anc || !anc.isConnected || document.querySelector('.lg-outer.lg-visible')) return;
+        if (SOFT) { // ★ (2026-12-15 16:58 · 2026-12-15 17:31 고침) 아이폰 SOFT — 위쪽 그림이 커져 그 그림이 '문서 안에서' 내려간 만큼(화면 위치 + 스크롤 = 스크롤과 무관)만 되돌림
+          //   [2026-12-15 17:31 고친 까닭] 16:58 판은 '화면에서 움직인 만큼'이라 손가락 이벤트 없는 스크롤(상태 막대 톡 → 맨 위로 등 브라우저가 직접 하는 부드러운 스크롤)을 밀림으로 알고 되돌렸음
+          //   (재현: 스크롤 고정이 되는 아이폰 흉내에서 브라우저 부드러운 맨 위로 → 24000 에서 안 움직임, 고치기 전 코드는 0)
+          //   화면 위치가 그대로면(브라우저가 같은 순간 이미 보정) 안 되돌림 — 그런 일이 두 번이면 이 브라우저는 보정이 되는 것으로 보고 그 뒤로 맡김(natN)
+          //   움직이는 중(손가락·관성)·확대 중·mcToonZoom 이 지키는 중은 기준만 새로
+          var _nt = anc.getBoundingClientRect().top, _y = curY(), _g = (_nt + _y) - (ancTop + ancY);
+          if (Math.abs(_g) >= 1) {
+            if (Math.abs(_nt - ancTop) < 1) natN++; // 위쪽이 커졌는데 화면 위치 그대로 = 브라우저가 보정함
+            else if (natN < 2 && !busy() && !zoomed() && !(window.__mcTzBusy && window.__mcTzBusy()) && _y > 0) { window.scrollBy(0, _g); _nt = anc.getBoundingClientRect().top; _y = curY(); }
+          }
+          ancTop = _nt; ancY = _y; return;
+        }
+        if (pinch) { var _pd = anc.getBoundingClientRect().top - (ancTop - (curY() - ancY)); if (Math.abs(_pd) >= 1) pend += _pd; ancTop = anc.getBoundingClientRect().top; ancY = curY(); return; } // ★ (2026-12-15 00:22, 펜닐 제보·요청 — v2.5.13) 확대·축소 중엔 밀린 만큼 모아 둠(끝나면 한 번에)
+        if (busy()) { ancTop = anc.getBoundingClientRect().top; ancY = curY(); return; } // ★ (2026-12-15 00:08, 펜닐 요청 '다시 확인' — v2.5.13) 움직이는 중엔 되돌리지 않고 기준만
+        var d = anc.getBoundingClientRect().top - (ancTop - (curY() - ancY)); // ★ (2026-12-14 23:50, 펜닐 제보 — v2.5.13) 스크롤로 움직인 만큼은 빼고 남은 것만
+        if (Math.abs(d) >= 1 && (window.scrollY || window.pageYOffset || 0) > 0) { window.scrollBy(0, d); ancTop = anc.getBoundingClientRect().top; ancY = curY(); } // 맨 위(0)에서는 옮길 게 없음 · 되돌린 뒤 기준을 새로(되돌린 스크롤을 다음에 또 빼지 않게)
+      }
+      var ro = new ResizeObserver(fix);
+      function watch(n){ try { if (n && n.tagName === 'IMG' && /^image/.test(n.id || '')) ro.observe(n); else if (n && n.querySelectorAll) n.querySelectorAll('img[id^="image"]').forEach(function(x){ ro.observe(x); }); } catch (e) {} }
+      watch(box);
+      new MutationObserver(function(ms){ ms.forEach(function(m){ m.addedNodes && m.addedNodes.forEach(watch); }); }).observe(box, { childList: true, subtree: true });
+      window.addEventListener('scroll', later, { passive: true });
+      if (!SOFT) window.__mcAnchorOn = true; // ★ (2026-12-15 16:58) SOFT 면 안 켬 — 두 손가락·tz_ 기록은 mcToonZoom 이 계속 맡음 / ★ (2026-12-15 00:39, 펜닐 제보(기록 파일) — v2.5.13) 아래 mcToonZoom 이 같은 일을 두 번 하지 않게(이 붙잡기가 켜진 브라우저 = 스크롤 고정이 없는 옛 아이폰 등)
+      window.addEventListener('mcv-anchor-reset', function(){ pick(true); }); // ★ (2026-12-14 23:50, 펜닐 제보 — v2.5.13) 그림 크기(%)를 바꾼 쪽(js/viewer-bar.js)이 이미 제자리로 맞춤 → 기준만 새로
+      pick();
+    } catch (e) {}
+  })();
+  // ★ (2026-12-15 00:39, 펜닐 제보(기록 파일) — v2.5.13)
+  //   [기록 파일에서 찾은 것] 아이폰 iOS 27.2.1 크롬 — 16쪽(image15)으로 열고 '이어보기' → 두 손가락 확대(zoom sc 1.08) → ← 누를 때 저장된 쪽이 4쪽(image3)
+  //   iOS 27(2026-09) 부터 사파리·아이폰 크롬도 스크롤 고정(overflow-anchor)이 있어 위 붙잡기(mcToonAnchor)·tz_ 기록이 아예 꺼져 있었음 — 그래도 쪽을 잃음
+  //   → 스크롤 고정이 있는 브라우저에서도(위 붙잡기가 꺼진 경우만):
+  //     ① 두 손가락 확대·축소: 시작할 때 화면 맨 위(위 막대 아래) 그림과 그 위치를 적어 두고, 손을 다 떼고 배율 1로 돌아와 0.3초 조용하면 그 그림을 같은 위치로 되돌림
+  //     ② 기록(속도 기록이 켜져 있을 때 src/perf/날짜.log k:"u"): tz_s·tz_e(fix=되돌린 px)·tz_e2·tz_hid·tz_rl — 위 붙잡기와 같은 모양
+  //   + 어느 브라우저든: tz_jump — 손을 안 댔는데(손가락·스크롤·키 1초 넘게 없음) 보이는 쪽이 2쪽 넘게 바뀌면 from·to·열고 지난 시간(age) 기록(한 화면 8줄까지)
+  (function mcToonZoom(){
+    try {
+      var box = document.getElementById('lightgallery'); if (!box) return;
+      var T0 = Date.now(), lastIn = 0, touching = 0, jumps = 0, prevPg = -1, raf = 0;
+      function curY(){ return window.scrollY || window.pageYOffset || 0; }
+      function barB(){ try { var b = document.getElementById('mcvBar'); return b ? Math.max(0, b.getBoundingClientRect().bottom) : 0; } catch (e) { return 0; } }
+      // ★ (2026-12-15 01:04, 펜닐 기록 파일 — v2.5.13) 아이폰은 1배 아래로 줄일 때 배율(scale)을 1로 알려 줌(기록: sc=1 인데 ih=1410·ch=841) → 화면 높이(innerHeight)가 레이아웃 높이(clientHeight)와 15% 넘게 달라도 확대·축소 중으로 봄
+      function zoomed(){ var v = window.visualViewport; if (v && Math.abs((v.scale || 1) - 1) > 0.02) return true; var ch = document.documentElement.clientHeight || 0, ih = window.innerHeight || 0; return !!(ch > 0 && ih > 0 && (ih > ch * 1.15 || ih < ch * 0.87)); }
+      function top1(){ // 위 막대 아래 첫 그림
+        var t = barB(), im = box.querySelectorAll('img[id^="image"]');
+        for (var i = 0; i < im.length; i++) { var r = im[i].getBoundingClientRect(); if (r.height > 0 && r.bottom > t + 1) { var m = im[i].id.match(/^image(\d+)/); return { el: im[i], pg: m ? +m[1] : -1, off: Math.round(t - r.top), top: r.top }; } }
+        return null;
+      }
+      function info(){
+        var a = top1(), im = box.querySelectorAll('img[id^="image"]'), ld = 0, de = document.documentElement, v = window.visualViewport;
+        for (var i = 0; i < im.length; i++) if (im[i].classList.contains('loaded')) ld++;
+        return { pg: a ? a.pg : -1, sc: v ? Math.round((v.scale || 1) * 100) / 100 : 1,
+          msg: 'y=' + Math.round(curY()) + '|off=' + (a ? a.off : 0) + '|ih=' + Math.round(window.innerHeight || 0) + '|ch=' + (de.clientHeight || 0) + '|dh=' + Math.round(Math.max(de.scrollHeight || 0, document.body ? document.body.scrollHeight : 0)) + '|ld=' + ld + '/' + im.length + '/' + (box.getAttribute('data-total') || '?') + '|t=' + touching + '|na=' + (window.CSS && CSS.supports && CSS.supports('overflow-anchor', 'auto') ? 1 : 0) };
+      }
+      function lg(ev, extra){ try { var h = info(), d = { n: h.pg, sc: h.sc, h: String(location.hash || '').slice(0, 30), msg: (extra ? extra + '|' : '') + h.msg }; if (window.mcEvLog) window.mcEvLog(ev, d); } catch (e) {} }
+      function input(){ lastIn = Date.now(); }
+      ['wheel', 'keydown', 'touchmove'].forEach(function(t){ window.addEventListener(t, input, { passive: true, capture: true }); });
+      // 저절로 쪽이 바뀜(tz_jump) — 스크롤·그림 불러옴 때마다 보이는 쪽을 봄
+      function chk(){ raf = 0; var a = top1(); if (!a) return; var p = a.pg;
+        if (prevPg >= 0 && Math.abs(p - prevPg) >= 2 && Date.now() - lastIn > 1000 && touching === 0 && jumps < 8) { jumps++; /* ★ (2026-12-15 00:53) 15 → 8: 기록은 한 화면 40줄까지(js/mc-ev.js)라 확대·축소 줄(tz_s·tz_e…)이 밀려나지 않게 */ lg('tz_jump', 'from=' + prevPg + '|to=' + p + '|age=' + (Date.now() - T0)); }
+        prevPg = p; }
+      function later(){ if (!raf) raf = requestAnimationFrame(chk); }
+      window.addEventListener('scroll', later, { passive: true }); box.addEventListener('load', later, true);
+      if (window.__mcAnchorOn) { // 위 붙잡기가 켜져 있으면 두 손가락·tz_ 기록은 그쪽이 함(여기선 손가락 수·tz_jump 만)
+        ['touchstart', 'touchend', 'touchcancel'].forEach(function(t){ window.addEventListener(t, function(e){ touching = (e.touches && e.touches.length) || 0; input(); }, { passive: true, capture: true }); });
+        return;
+      }
+      var pinch = false, pinS = null, pinT = 0, pinEndT = 0, hold = null;
+      window.__mcTzBusy = function(){ return pinch || !!hold; }; // ★ (2026-12-15 16:58) 위 붙잡기(SOFT — 아이폰)가 확대·축소 중·끝난 뒤 지키는 중에는 되돌리지 않게(두 번 되돌림 방지)
+      function keep(){ // 확대·축소가 끝난 뒤 지킴 — 손을 대면(손가락·스크롤·키) 그만(그 뒤는 사람이 옮긴 것), 북모드 판이 열려도 그만
+        if (!hold) return;
+        if (Date.now() > hold.until || lastIn > pinEndT || touching > 0 || pinch || !hold.el.isConnected || document.querySelector('.lg-outer.lg-visible')) { hold = null; return; }
+        var d = Math.round(hold.el.getBoundingClientRect().top - hold.top);
+        if (Math.abs(d) >= 1) window.scrollBy(0, d);
+      }
+      box.addEventListener('load', function(){ if (hold) requestAnimationFrame(keep); }, true);
+      setInterval(function(){ if (hold) keep(); }, 250);
+      function pinchOn(){ if (pinch) { if (zoomed() && pinS) pinS.z = true; return; } pinch = true; var a = top1(); pinS = { t: Date.now(), el: a ? a.el : null, top: a ? a.top : 0, pg: a ? a.pg : -1, off: a ? a.off : 0, z: zoomed() };
+        try { sessionStorage.setItem('mc_tz', JSON.stringify({ t: pinS.t, pg: pinS.pg, hash: String(location.hash || '') })); } catch (e) {} lg('tz_s'); }
+      function pinchMaybeEnd(){
+        clearTimeout(pinT);
+        pinT = setTimeout(function(){
+          if (!pinch) return;
+          if (touching > 0 || zoomed()) { pinchMaybeEnd(); return; } // 아직 손가락이 있거나 배율이 1이 아니면 다시 기다림
+          pinch = false; var d = 0;
+          // ★ (2026-12-15 00:53, 펜닐 요청 '다시 확인' — v2.5.13) 배율이 실제로 바뀐 때(z)만 되돌림 — 안드로이드 등 확대가 막힌 화면에서 두 손가락으로 스크롤하면 손을 뗄 때 시작 자리로 되돌아갔음(시험으로 재현: 45쪽 → 40쪽)
+          if (pinS && pinS.z && pinS.el && pinS.el.isConnected && !document.querySelector('.lg-outer.lg-visible')) {
+            d = Math.round(pinS.el.getBoundingClientRect().top - pinS.top);
+            if (Math.abs(d) >= 1) window.scrollBy(0, d); // 시작 때 그림을 같은 위치로
+            hold = { el: pinS.el, top: pinS.top, until: Date.now() + 10000 }; // 끝난 뒤에도 위쪽 그림이 계속 불러와지며 밀릴 수 있어 10초 동안(손대면 바로 그만) 같은 위치를 지킴
+          }
+          pinEndT = Date.now(); prevPg = -1;
+          lg('tz_e', 'from=' + (pinS ? pinS.pg + '/' + pinS.off : '?') + '|fix=' + d + '|z=' + (pinS && pinS.z ? 1 : 0));
+          var s0 = pinS; setTimeout(function(){ lg('tz_e2', 'from=' + (s0 ? s0.pg + '/' + s0.off : '?')); try { sessionStorage.removeItem('mc_tz'); } catch (e) {} }, 1500);
+        }, 300);
+      }
+      ['touchstart', 'touchend', 'touchcancel'].forEach(function(t){ window.addEventListener(t, function(e){ touching = (e.touches && e.touches.length) || 0; input(); if (touching >= 2) pinchOn(); else if (pinch && touching === 0) pinchMaybeEnd(); }, { passive: true, capture: true }); });
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', function(){ if (zoomed()) { input(); pinchOn(); if (pinS) pinS.z = true; } else if (pinch && touching === 0) pinchMaybeEnd(); }); // 1배로 돌아오는 끝 흔들림은 '손댐'으로 안 침(지키기가 바로 꺼지지 않게)
+      function hidLog(){ if (pinch || (pinEndT && Date.now() - pinEndT < 5000)) lg('tz_hid', 'vs=' + document.visibilityState); }
+      document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden') hidLog(); });
+      window.addEventListener('pagehide', hidLog);
+      try {
+        var _z = JSON.parse(sessionStorage.getItem('mc_tz') || 'null');
+        if (_z && _z.t && Date.now() - _z.t < 60000) {
+          sessionStorage.removeItem('mc_tz');
+          var _nt = ''; try { _nt = String(performance.getEntriesByType('navigation')[0].type || ''); } catch (e) {}
+          var _k = 0, _w = setInterval(function(){ if (window.mcEvLog || ++_k > 50) { clearInterval(_w); lg('tz_rl', 'nt=' + _nt + '|age=' + (Date.now() - _z.t) + '|was=' + _z.pg + '|wash=' + String(_z.hash || '').slice(0, 24)); } }, 200);
+        }
+      } catch (e) {}
+    } catch (e) {}
+  })();
+<?php endif; ?>
 
   // ★ (2026-11-01) 위 막대 진행 줄을 누르면 그 쪽으로(js/viewer-bar.js) — 위 복원과 같은 방식: 아직 없는 쪽은 채우고, 주변 그림은 먼저 불러온 뒤,
   //   위쪽 그림이 늦게 불러와져 밀려도 잠깐 다시 맞춤. 사용자가 스크롤하면 바로 멈춤

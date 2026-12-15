@@ -1603,6 +1603,7 @@ if (!function_exists('mc_thumb_layout_css')) {
                 //   폰·태블릿 작품 상세는 series.php 가 화면 비율로 덮어씀(설정 값 안 씀)
                 if ($w = ($t['lib_grid_' . $env] ?: $t['shelf_grid_' . $env])) {
                     $r .= 'body .vols-grid, body .sr-same-row{grid-template-columns:repeat(auto-fill, min(' . $w . 'px, 100%)) !important;}';
+                    $r .= 'body .sr-same-row{grid-auto-columns:min(' . $w . 'px, 100%);}'; // ★ (2026-12-14 21:21, 펜닐 요청 — v2.5.13) PC 같은 작가 한 줄 — 넘친 칸도 위 칸과 같은 폭
                 }
                 if ($w = ($t['lib_list_' . $env] ?: $t['shelf_list_' . $env])) {
                     $r .= 'body .vols-list .vol-cover{flex:0 0 ' . $w . 'px !important;width:' . $w . 'px !important;height:' . $h43($w) . 'px !important;}';
@@ -2362,6 +2363,81 @@ function mc_thumb_fit_needs($data, $src, $kind) {
     $s = ($p !== '') ? @getimagesize($p) : false;
     if (!$s || empty($s[0]) || empty($s[1])) return 0;
     return (abs($s[0] / $s[1] - 1) > 0.03) ? 2 : 0;
+}
+}
+if (!function_exists('mc_cover_bg_bytes')) {
+/**
+ * ★ (2026-12-15 16:41, 펜닐 요청 — v2.5.13) 작품 상세 배경용 큰 표지(긴 변 1200px JPEG) — 목록 썸네일(긴 변 400)과 같은 그림을 더 크게.
+ *   배경이 282×400 썸네일을 화면 폭으로 3~5배 늘려 표지보다 많이 흐렸음(펜닐 제보). thumb.php?…&bg=1 이 부름(권한 검사 뒤)
+ *   그림 고르는 순서는 thumb.php 와 같음: 직접 고른 파일 표지(src/covers) → 폴더면 [cover].jpg(긴 변 400 이하 = 썸네일 복사본이고 이미지 폴더 책이면 첫 쪽)
+ *   → 압축은 첫 그림(mc_thumb_fit_source — 썸네일을 원본 비율로 다시 만들 때와 같은 그림) → 책(txt·epub·pdf·hwp)은 같은 이름 그림.
+ *   그 밖(동영상 등)·실패는 false → thumb.php 가 원래 썸네일을 그대로 보냄. 원본·썸네일·json·표지는 읽기만 함(쓰지 않음)
+ *   한 번 만든 그림은 src/coverbg/ 에 저장 — src/.htaccess 는 jpg 를 열어 두므로 이 폴더는 자기 .htaccess 로 통째로 막고(src/video 와 같은 모양), 그 파일을 못 쓰면 저장하지 않음.
+ *   원본이 바뀌면(크기·시각) 이름이 바뀌어 새로 만듦. 60일 넘게 안 쓴 것은 가끔(새로 만들 때 1/50) 지움. cache/ 는 계정별 임시 압축 풀기 전용이라 쓰지 않음
+ */
+function mc_cover_bg_bytes($abs) {
+    $abs = rtrim((string)$abs, '/\\');
+    if ($abs === '') return false;
+    $src = ''; $arc = false;
+    $fc = function_exists('mc_file_cover_path') ? mc_file_cover_path($abs) : '';
+    if ($fc !== '' && is_file($fc)) {
+        $src = $fc;
+    } elseif (is_dir($abs)) {
+        $cv = $abs . '/[cover].jpg';
+        $fp = (is_file($abs . '.image_files.json') && function_exists('mc_imgbook_first_page')) ? mc_imgbook_first_page($abs) : '';
+        if (is_file($cv)) {
+            $wh = @getimagesize($cv);
+            $src = ($fp !== '' && (!$wh || max((int)$wh[0], (int)$wh[1]) <= 400)) ? $fp : $cv;
+        } elseif ($fp !== '') {
+            $src = $fp;
+        }
+    } elseif (is_file($abs)) {
+        if (preg_match('/\.(zip|cbz|rar|cbr|7z|cb7)$/i', $abs)) {
+            $src = $abs; $arc = true;
+        } elseif (preg_match('/\.(txt|epub|hwpx?|pdf)$/i', $abs)) {
+            $bn = preg_replace('/\.(txt|epub|hwpx?|pdf)$/i', '', $abs);
+            foreach ([$bn . '.jpg', $bn . '.jpeg', $bn . '.png', $bn . '.webp', $abs . '.jpg', $abs . '.jpeg', $abs . '.png', $abs . '.webp'] as $p) {
+                if (is_file($p)) { $src = $p; break; }
+            }
+        }
+    }
+    if ($src === '') return false;
+    $st = @stat($src);
+    if (!$st) return false;
+    $dir = __DIR__ . '/src/coverbg';
+    $cf = $dir . '/' . md5(str_replace('\\', '/', $src) . '|' . ($arc ? 'a' : 'f') . '|' . (int)$st['size'] . '|' . (int)$st['mtime'] . '|1200') . '.jpg';
+    if (is_file($cf)) {
+        $d = @file_get_contents($cf);
+        if (is_string($d) && $d !== '') {
+            if (time() - (int)@filemtime($cf) > 86400) @touch($cf); // 쓰는 중 표시(60일 정리에서 빠지게) — 하루 한 번만
+            return $d;
+        }
+    }
+    $raw = $arc ? (function_exists('mc_thumb_fit_source') ? mc_thumb_fit_source($src, 'zip') : false) : @file_get_contents($src);
+    if (!is_string($raw) || $raw === '') return false;
+    $out = function_exists('mc_thumb_fit_from_bytes') ? mc_thumb_fit_from_bytes($raw, 1200) : false;
+    unset($raw);
+    if (!is_string($out) || $out === '') return false;
+    if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    if (is_dir($dir) && !is_file($dir . '/.htaccess')) {
+        @file_put_contents($dir . '/.htaccess', "<IfModule mod_authz_core.c>\n<FilesMatch \".*\">\nRequire all denied\n</FilesMatch>\n</IfModule>\n<IfModule !mod_authz_core.c>\n<FilesMatch \".*\">\nOrder deny,allow\nDeny from all\n</FilesMatch>\n</IfModule>\n", LOCK_EX);
+    }
+    if (is_file($dir . '/.htaccess')) {
+        $tmp = $cf . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($tmp, $out, LOCK_EX) === strlen($out)) {
+            if (!@rename($tmp, $cf)) { @copy($tmp, $cf); @unlink($tmp); } // Windows: 있는 파일 위로 이름 바꾸기가 안 되면 복사(safe_json_write 와 같음)
+        } else {
+            @unlink($tmp);
+        }
+        if (mt_rand(1, 50) === 1) {
+            foreach ((@scandir($dir) ?: []) as $n) {
+                $fp2 = $dir . '/' . $n;
+                if (preg_match('/^[0-9a-f]{32}\.jpg$/', $n) && time() - (int)@filemtime($fp2) > 60 * 86400) @unlink($fp2);
+                elseif (preg_match('/^[0-9a-f]{32}\.jpg\.[0-9a-f]{8}\.tmp$/', $n) && time() - (int)@filemtime($fp2) > 3600) @unlink($fp2);
+            }
+        }
+    }
+    return $out;
 }
 }
 if (!function_exists('mc_thumb_fit_source')) {

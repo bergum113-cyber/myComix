@@ -3192,6 +3192,11 @@ return [
     'adm_lib_click_viewer' => '바로 보기 (뷰어)',
     'adm_lib_click_detail' => '작품 상세 화면',
     'adm_lib_click_help' => '카드의 ⓘ 버튼으로는 항상 상세 화면을, \'작품 상세 화면\' 선택 시 ▶ 버튼으로 바로 볼 수 있습니다.',
+    'adm_lib_cover_bg' => '작품 상세 배경',
+    'adm_lib_cbg_off' => '끔',
+    'adm_lib_cbg_top' => '위쪽 전체 폭',
+    'adm_lib_cbg_full' => '위아래 전체 폭',
+    'adm_lib_cbg_help' => '작품 상세에서 고른 권의 표지를 흐리고 옅게 깔아 배경으로 씁니다.',
     'lib_pages' => '%d쪽',
     'lib_pick_sel' => '선택한 권',   // ★ (2026-11-12 23:13 fix132) 작품 상세 — 권을 누르면 위 표지·단추가 그 권으로
     'lib_pick_hint' => '한 번 더 누르면 바로 열려요',   // ★ (2026-11-12 23:13 fix132)

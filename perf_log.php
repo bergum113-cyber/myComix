@@ -40,7 +40,7 @@ if (($d['k'] ?? '') === 'b') {
 // ★ (2026-11-19 11:17, 펜닐 요청 — fix243) 증상 기록(js/mc-ev.js) → 날짜.log 에 k:"u". 정해진 이름·정해진 글자만(길이 제한), 숫자는 범위 안으로
 if (($d['k'] ?? '') === 'u') {
     $ev = (string)($d['ev'] ?? '');
-    if (!in_array($ev, ['tap2', 'tap_slow', 'zoom', 'req_slow', 'req_fail', 'back2', 'hist_add', 'freeze', 'jserr', 'lv_load', 'lv_set'], true)) { http_response_code(204); exit; } // ★ (2026-11-20 22:34, 펜닐 요청 — fix264) lv_load·lv_set: 폴더 목록 화면 그리드/목록(화면 종류별) 확인용
+    if (!in_array($ev, ['tap2', 'tap_slow', 'zoom', 'req_slow', 'req_fail', 'back2', 'hist_add', 'freeze', 'jserr', 'lv_load', 'lv_set', 'tz_s', 'tz_e', 'tz_e2', 'tz_hid', 'tz_rl', 'tz_jump'], true)) { http_response_code(204); exit; } // ★ (2026-12-15 00:22, 펜닐 제보·요청 — v2.5.13) tz_…: 툰모드 두 손가락 확대·축소 기록(viewer.php 보는 곳 붙잡기 — 시작·끝·끝 1.5초 뒤·화면 숨김·새로 열림) · ★ (2026-12-15 00:39) tz_jump: 손을 안 댔는데 보이는 쪽이 2쪽 넘게 바뀜(mcToonZoom) // ★ (2026-11-20 22:34, 펜닐 요청 — fix264) lv_load·lv_set: 폴더 목록 화면 그리드/목록(화면 종류별) 확인용
     $pat = function ($k, $re, $len) use ($d) { $v = $d[$k] ?? ''; if (!is_string($v)) return ''; $v = preg_replace($re, '', $v); return substr($v, 0, $len); };
     $iv = function ($k) use ($d) { $v = $d[$k] ?? 0; return (is_int($v) || is_float($v)) ? (int)max(-1, min(600000, $v)) : 0; };
     $msg = $d['msg'] ?? ''; $msg = is_string($msg) ? mb_substr(preg_replace('/[\x00-\x1F\x7F]/u', '', $msg), 0, 150) : '';

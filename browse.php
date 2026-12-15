@@ -570,6 +570,7 @@ if (!headers_sent()) header('Server-Timing: app;desc="browse";dur=' . round((mic
   .sc-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:16px 12px; }
   @media (max-width:576px) { .sc-grid { grid-template-columns:repeat(3, 1fr); gap:12px 8px; } }
   .sc-row { display:grid; grid-auto-flow:column; grid-auto-columns:130px; gap:12px; overflow-x:auto; padding-bottom:6px; }
+  .sc-row { scrollbar-width:none; } .sc-row::-webkit-scrollbar { display:none; } /* ★ (2026-12-14 21:14, 펜닐 요청 — v2.5.13) 새로 고침 때 가로 줄 스크롤 바가 잠깐 보임 — 숨김을 맨 끝 js/mc-hdots.js 가 돌 때(.mc-hd-on)만 해 줘 그 전엔 바가 보였음 → 처음부터 숨김(옆 이동은 아래 점·손가락·끌기 그대로) */
   /* ★ (2026-11-18 08:51, 펜닐 요청 — fix194) 칸 테두리: 주황 테두리(js/mc-seen.js — 바깥 5px·모서리 7px)와 같은 자리에 평소엔 얇은 연회색 1px. 고르면 주황 2px 이 위에 덮음. 목록 보기는 줄 구분선이 있어 그대로 */
   .sc-grid .sc::before, .sc-row .sc::before { content:""; position:absolute; inset:-5px; border:1px solid rgba(128,128,128,.3); border-radius:7px; pointer-events:none; z-index:2; }
   .sc-grid .sc, .sc-row .sc { position:relative; } /* ★ (2026-11-18 12:41 fix197) 선 기준 — 예전엔 js/mc-seen.js 가 끝에서 넣어 줘 그 전(느린 폰)·스크립트 실패 때 선이 칸이 아닌 곳 기준으로 그려졌음(스크립트 막고 재현: 72칸 모두) */

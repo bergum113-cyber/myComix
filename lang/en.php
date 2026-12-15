@@ -3192,6 +3192,11 @@ Cache tab → Regen stats / Delete folder cache
     'adm_lib_click_viewer' => 'Open viewer',
     'adm_lib_click_detail' => 'Open series details',
     'adm_lib_click_help' => 'The ⓘ button always opens details; with \'Open series details\', the ▶ button opens the viewer.',
+    'adm_lib_cover_bg' => 'Series details background',
+    'adm_lib_cbg_off' => 'Off',
+    'adm_lib_cbg_top' => 'Top, full width',
+    'adm_lib_cbg_full' => 'Whole page',
+    'adm_lib_cbg_help' => 'Uses the selected volume\'s cover, blurred and faded, as the background of the series details page.',
     'lib_pages' => '%d pages',
     'lib_pick_sel' => 'Selected',   // ★ (2026-11-12 23:13 fix132)
     'lib_pick_hint' => 'Tap again to open',   // ★ (2026-11-12 23:13 fix132)

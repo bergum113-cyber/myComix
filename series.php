@@ -120,6 +120,9 @@ $first = $vols[0] ?? null;
 $sr_pickable = $series && count($all_vols) > 1; // ★ (2026-11-12 23:14 fix132) 권(사본 포함)이 둘 이상이면 권을 눌렀을 때 위 표지·단추가 그 권으로(한 번 더 누르면 열림)
 // ★ (2026-11-18 18:03, 펜닐 요청 — fix215) fix211(고른 권 끔) 되돌림 — 위 표지·폴더 열기가 첫 권만 보여 권을 고를 수 있어야 함. 대신 고를 때 화면이 위로 튀지 않고 고른 권 표지에 '▶ 열기' 표시(아래 스크립트)
 $cover = $first ? mc_lib_thumb_url((int)$first['bidx'], $first['path']) : '';
+// ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 관리자 '작품 상세 배경'(Mihon 방식) — off=끔(예전 그대로) / top=위쪽 전체 폭 / full=위아래 전체 폭. 예전(12-14) 지운 기능과 키 이름을 달리함(그때 골라 둔 값이 남아 있어도 저절로 켜지지 않게)
+$sr_cbg = ($db && $series && function_exists('get_app_settings')) ? (string)get_app_settings('library.detail_cover_bg', 'off') : 'off';
+if (!in_array($sr_cbg, ['off', 'top', 'full'], true)) $sr_cbg = 'off';
 // ★ (2026-11-12 21:22, 펜닐 요청 — 시안 10 · fix131) '같은 작가의 다른 작품'(작가 → 없으면 그룹, 볼 수 있는 작품만 12개)
 //   ★ (2026-11-12 23:12 fix132) 정보 표의 '파일' 줄(쪽수·용량)은 뺌 — 펜닐 요청
 $same = [];
@@ -127,7 +130,8 @@ if ($db && $series) {
     $__src = $terms['author'] ?: $terms['group'];
     $__tids = array_values(array_unique(array_map(function ($t) { return (int)$t['id']; }, $__src)));
     if ($__tids) {
-        $__q = $db->prepare('SELECT DISTINCT st.series_id FROM series_terms st WHERE st.term_id IN (' . implode(',', array_fill(0, count($__tids), '?')) . ') AND st.series_id <> ? LIMIT 40');
+        // ★ (2026-12-15 21:36, 펜닐 요청) 들어올 때마다 무작위 — 종전엔 DB 순서 앞 40개라 늘 같은 12개(N/A 처럼 수천 개여도 같은 것만). 후보 40개를 전체에서 무작위로 고르고, 그중 볼 수 있는 것 12개는 그대로
+        $__q = $db->prepare('SELECT series_id FROM (SELECT DISTINCT st.series_id FROM series_terms st WHERE st.term_id IN (' . implode(',', array_fill(0, count($__tids), '?')) . ') AND st.series_id <> ?) ORDER BY RANDOM() LIMIT 40');
         $__q->execute(array_merge($__tids, [(int)$sid]));
         $__fv = $db->prepare('SELECT bidx, path FROM volumes WHERE series_id=? AND missing=0 ORDER BY (vol_no IS NULL), vol_no, filename LIMIT 5');
         $__nm = $db->prepare('SELECT name FROM series WHERE id=?');
@@ -281,6 +285,7 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
   /* ★ (2026-11-20 15:48, 펜닐 요청 — fix254) 그리드 권·같은 작가 칸 회색 테두리(inset -3px)가 상세 칸 선보다 3px 튀어나오던 것 — 폰·태블릿(fix250)에 이어 PC 도. ★ (2026-11-20 16:49 fix256 주석) PC 들임은 fix255·fix256 에서 되돌림(아래) — PC 칸 수가 줄었음. 폰·태블릿의 같은 작가 가로 줄은 아래 규칙(안쪽 3px 여유)이 덮어씀 */
   #vols.vols-grid { padding:0 3px; }
   .sr-same-row { padding-left:3px; padding-right:3px; }
+  .sr-same-row { scrollbar-width:none; } .sr-same-row::-webkit-scrollbar { display:none; } /* ★ (2026-12-14 21:14, 펜닐 요청 — v2.5.13) 새로 고침 때 가로 줄 스크롤 바가 잠깐 보임 — 숨김을 맨 끝 js/mc-hdots.js 가 돌 때(.mc-hd-on)만 해 줘 그 전엔 바가 보였음 → 처음부터 숨김(옆 이동은 아래 점·손가락·끌기 그대로) */
   .sr-same-it { color:inherit; text-decoration:none !important; display:block; min-width:0; }
   .sr-same-it .vol-cover { width:100%; aspect-ratio:3/4; border-radius:3px; overflow:hidden; background:#ddd; box-shadow:0 4px 8px -3px rgba(0,0,0,.4); }
   /* ★ (2026-11-13 15:17 fix145) 표지는 처음부터 잘리지 않게(contain) + 옅은 회색 바탕 — 전엔 그림이 받아진 뒤 js/mc-thumb-fit.js 가 바꿔서 잘린 표지가 먼저 보였다가 바뀌었음. 색은 mc-thumb-fit.js 와 같음 */
@@ -377,6 +382,82 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
   /* ★ (2026-11-19 08:14, 펜닐 요청 — fix237) 화면 높이 조건(예전 @media (min-height:501px)) 대신, 고정할 부분이 화면에 다 들어가고 아래 목록 자리(150px → fix238: 도서 목록 1.5권)가 남을 때만 고정 — 아래 스크립트가 .is-on 을 붙였다 뗌(돌릴 때·창 크기·고른 권이 바뀔 때 다시 잼) */
   .sr-fix.is-on { position:sticky; top:0; z-index:20; background:#f5f3ef; margin:-10px -12px -12px; padding:10px 12px 12px; } /* 아래 12px 바탕 띠: 고정됐을 때 목록이 상세 바로 밑에 붙어 보이지 않게(바깥 여백 -12px 로 배치는 예전 그대로) */
   .dark-mode .sr-fix.is-on, [data-theme="dark"] .sr-fix.is-on { background:#121212; }
+  /* ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경(관리자 설정, Mihon 방식) — 고른 권 표지를 흐림 4px·진하기 20%로 옅게 깖. 글자색·단추는 그대로, 상세 칸 흰(다크는 검은) 바탕만 없앰
+     위쪽 전체 폭(top) = 위 고정 칸(단추 줄+상세) 뒤에 화면 가로 전체로, 아래로 갈수록 바탕색으로 사라짐 — 고정 칸 바탕색 위에 깔려 스크롤해도 목록이 비치지 않음
+     위아래 전체 폭(full) = 화면 전체에 고정해 깖 + 고정 칸에도 같은 크기·같은 자리로 한 장 더(고정 칸 바탕색이 화면 전체 층을 가리므로) — 크기는 아래 스크립트가 --cbg-w/--cbg-h 로 맞춤 */
+  body.sr-cbg-top .sr-head, body.sr-cbg-full .sr-head { background:transparent; box-shadow:none; padding-left:5px; padding-right:5px; } /* ★ (2026-12-15 22:53, 펜닐 요청) 세로선 = 칸 테두리가 아니라 테두리 안 이미지 — 목록·격자·같은 작가 표지가 모두 칸 왼쪽에서 5px 안(PC 162.5 · 폰 17, 시험)이라 0 → 5px */ /* ★ (2026-12-15 21:17, 펜닐 요청) 배경이 있으면 위 상세 칸 테두리(칸) 빼고 좌우 안쪽 여백 0 — 표지가 아래 '도서 목록'·목록 왼쪽 선에 맞음 (21:04 판의 반투명 칸·선은 뺌) */
+  body.sr-cbg-top .sr-fix:not(.is-on), body.sr-cbg-full .sr-fix:not(.is-on) { position:relative; isolation:isolate; }
+  .sr-cbg { position:absolute; top:0; bottom:0; left:50%; width:var(--cbg-w, 100vw); transform:translateX(-50%); overflow:hidden; z-index:-1; pointer-events:none; }
+  body.sr-cbg-top .sr-fix:not(.is-on) { margin:-10px -12px 0; padding:10px 12px 12px; } /* ★ (2026-12-15 16:41) 고정 칸이 어두워지므로 고정 안 될 때(낮은 화면)도 위·양옆 여백까지 덮음(종전: 띠만 위로 10px) */
+  .sr-cbg > i, .sr-cbgp > i { position:absolute; top:-8px; left:-8px; right:-8px; bottom:-8px; background:var(--cbg-img, none) center top / cover no-repeat; filter:blur(1.5px); opacity:.4; } /* ★ (2026-12-15 11:39, 펜닐 제보 — 너무 안 보임) 흐림 4px·진하기 .2 → 1.5px·.4 (펜닐 예시: 위쪽 약 39%) — 썸네일이 282×400 이라 흐림을 아예 없애면 크게 늘렸을 때 거칠어 1.5px 남김 */
+  html[data-cbg-hi] .sr-cbg > i, html[data-cbg-hi] .sr-cbgp > i { filter:none; } /* ★ (2026-12-15 16:41, 펜닐 제보 — 표지보다 많이 흐림) 배경용 큰 그림(thumb.php bg=1, 긴 변 1200)을 받으면 흐림 없이 — 받기 전(썸네일)만 1.5px */
+  body.sr-cbg-top .sr-cbg > i { -webkit-mask-image:linear-gradient(to bottom, #000 15%, transparent); mask-image:linear-gradient(to bottom, #000 15%, transparent); } /* ★ (2026-12-15 11:39) 30% 부터 사라지던 것 → 위에서부터 아래로 서서히(예시처럼) */
+  body.sr-cbg-full .sr-cbg > i { bottom:auto; height:calc(var(--cbg-h, 100vh) + 16px); }
+  body.sr-cbg-full .sr-cbg > i, .sr-cbgp > i { opacity:.3; } /* ★ (2026-12-15 11:39, 펜닐 제보) 위아래 전체 폭 = 화면 전체에 고르게 .3 (펜닐 예시: 약 26~28%) */
+  body.sr-cbg-full .sr-fix:not(.is-on) > .sr-cbg { display:none; } /* 고정 안 될 때(낮은 창)는 화면 전체 층이 그대로 보임 */
+  /* ★ (2026-12-15 16:41, 펜닐 요청 — 예시처럼 어둡게) 배경이 켜지면 밝은 화면이어도 배경 자리는 어둡게(글자 흰색) — 위쪽 = 고정 칸(.sr-fix)만, 위아래 = 본문 칸(.lib-wrap) 전체.
+     PHP 가 그 칸에 dark-mode 표시를 붙여 다크 규칙(css/darkmode.css·이 파일의 '.dark-mode 요소')을 그 안에만 씀 — darkmode.js 는 html·body 표시만 바꾸므로 서로 건드리지 않음 */
+  body.sr-cbg-top .sr-cbg { background:linear-gradient(to bottom, #121212 calc(100% - 14px), #f5f3ef); } /* 밝은 화면: 고정 칸 아래 끝 14px 만 바탕색으로 */
+  .dark-mode body.sr-cbg-top .sr-cbg, [data-theme="dark"] body.sr-cbg-top .sr-cbg, body.sr-cbg-top.dark-mode .sr-cbg { background:#121212; }
+  body.sr-cbg-top .sr-fix.is-on, body.sr-cbg-full .sr-fix.is-on { background:#121212; }
+  body.sr-cbg-full { background:#121212 !important; } /* PC 양옆(본문 칸 밖)도 어둡게 — ★ (2026-12-15 20:44, 펜닐 제보) 종전 color:#e0e0e0 도 줬다가 본문 칸 밖의 흰 '정보 편집' 창이 그 글자색을 물려받아 '도서 목록'·'1권'·파일 이름이 거의 흰색(224,224,224)으로 안 보였음 → 뺌(본문 칸은 dark-mode 표시가 글자색을 정함) */
+  body.sr-cbg-full .sr-cbg { background:#121212; } /* ★ (2026-12-15 16:41) 종전 #f5f3ef(밝은 화면) — 이제 위아래는 늘 어두움 */ /* 고정 칸 바깥(PC 양옆)에서 화면 전체 층과 두 번 겹쳐 진해지던 것 → 띠 전체에 바탕색을 깔아 화면 전체 층과 똑같이 */
+  .dark-mode body.sr-cbg-full .sr-cbg, [data-theme="dark"] body.sr-cbg-full .sr-cbg, body.sr-cbg-full.dark-mode .sr-cbg { background:#121212; }
+  .sr-cbgp { position:fixed; top:0; left:0; width:var(--cbg-w, 100%); height:var(--cbg-h, 100%); overflow:hidden; z-index:-1; pointer-events:none; } /* ★ (2026-12-15 16:41) 본문 칸 안 맨 뒤(z-index -1) — 본문 칸이 dark-mode 로 불투명 바탕(#121212 !important)이 되어 종전 자리(본문 칸 뒤)면 가려짐 */
+  body.sr-cbg-full .lib-wrap { position:relative; z-index:1; }
+  /* ★ (2026-12-15 20:29, 펜닐 제보 — 배경을 켜면 글자·단추가 잘 안 보임) 배경이 켜졌을 때만: 글자 그림자 + 회색 글자 밝게 + 단추 반투명 바탕.
+     '1권 · 읽음' 은 다크에서도 #777, 라벨 #aaa, 단추 바탕 투명·테두리 #404040, 이미 본 작품 제목 #888(mc-seen.js) 이라 그림 위에서 묻혔음. 끄면 예전 그대로 */
+  body.sr-cbg-top .sr-fix, body.sr-cbg-full .lib-wrap { text-shadow:0 1px 3px rgba(0,0,0,.85), 0 0 1px rgba(0,0,0,.6); }
+  body.sr-cbg-top .sr-meta, body.sr-cbg-full .sr-meta, body.sr-cbg-top .sr-tbl dt, body.sr-cbg-full .sr-tbl dt { color:#d2d2d2; }
+  body.sr-cbg-top .sr-fix .btn-outline-secondary, body.sr-cbg-full .sr-fix .btn-outline-secondary { background:rgba(0,0,0,.45); border-color:rgba(255,255,255,.38); color:#f0f0f0; }
+  body.sr-cbg-top .sr-fix .btn-outline-secondary:hover, body.sr-cbg-full .sr-fix .btn-outline-secondary:hover { background:rgba(0,0,0,.62); border-color:rgba(255,255,255,.55); color:#fff; }
+  body.sr-cbg-full .sr-same-it .sr-same-nm { color:#ececec; }
+  body.sr-cbg-full a.sr-same-it:not(#mcVisX).mc-vis .sr-same-nm { color:#b8b8b8 !important; } /* 이미 본 작품은 덜 밝게(구분은 남김) */
+  body.sr-cbg-full a.vol:not(#mcVisX).mc-vis .vol-name { color:#b8b8b8 !important; } /* ★ (2026-12-15 21:24, 펜닐 제보) 위아래 전체 폭: 읽은(본) 권 이름 '1권' — 다크 #666(js/mc-seen.js)이 그림 위에서 안 보였음 → 같은 작가 작품처럼 덜 밝게(구분은 남김) */
+  @media (hover:hover) and (pointer:fine) { body.sr-cbg-full a.vol:not(#mcVisX).mc-vis:hover .vol-name, body.sr-cbg-full a.sr-same-it:not(#mcVisX).mc-vis:hover .sr-same-nm { color:#39c5bb !important; } } /* ★ (2026-12-15 21:24) 위 두 줄이 mc-seen.js 의 마우스 올림 청록(#39c5bb)보다 강해 본 항목에 올려도 안 바뀌던 것(20:29 판에서 생김) — 다시 청록 */
+  /* ★ (2026-12-15 20:29, 펜닐 제보 — PC 는 브라우저가 넓어 가로 기준으로 크게 확대됨) 가로가 더 넓은 화면만: 표지를 화면 높이에 맞춰 가운데, 양옆은 같은 그림을 많이 흐리게 —
+     가장자리 48px 은 서로 섞임. 그림 폭 = 화면 높이 × 그림 비율(--cbg-ar, 아래 스크립트가 넣음). 세로 화면(폰)은 예전 그대로 */
+  @media (min-aspect-ratio: 1/1) {
+    .sr-cbg, .sr-cbgp { --cbg-iw:calc(var(--cbg-h, 100vh) * var(--cbg-ar, .7)); }
+    .sr-cbg > i, .sr-cbgp > i { background-size:auto var(--cbg-h, 100vh); background-position:center top;
+      -webkit-mask-image:linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 48px), #000 calc(50% + var(--cbg-iw) / 2 - 48px), transparent calc(50% + var(--cbg-iw) / 2));
+      mask-image:linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 48px), #000 calc(50% + var(--cbg-iw) / 2 - 48px), transparent calc(50% + var(--cbg-iw) / 2)); }
+    .sr-cbg::before, .sr-cbgp::before { content:""; position:absolute; top:-40px; left:-40px; right:-40px; height:calc(var(--cbg-h, 100vh) + 80px); background:var(--cbg-img, none) center top / cover no-repeat; filter:blur(28px); opacity:.4;
+      -webkit-mask-image:linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 40px), transparent calc(50% - var(--cbg-iw) / 2 + 88px), transparent calc(50% + var(--cbg-iw) / 2 - 88px), #000 calc(50% + var(--cbg-iw) / 2 - 40px));
+      mask-image:linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 40px), transparent calc(50% - var(--cbg-iw) / 2 + 88px), transparent calc(50% + var(--cbg-iw) / 2 - 88px), #000 calc(50% + var(--cbg-iw) / 2 - 40px)); }
+    body.sr-cbg-full .sr-cbg::before, .sr-cbgp::before { opacity:.3; }
+    body.sr-cbg-full .sr-fix:not(.is-on) > .sr-cbg::before { display:none; }
+    /* 위쪽 전체 폭: 아래로 서서히 사라짐(종전과 같음) + 가로 섞임 — 두 그라데이션을 겹쳐(intersect) 씀 */
+    body.sr-cbg-top .sr-cbg > i {
+      -webkit-mask-image:linear-gradient(to bottom, #000 15%, transparent), linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 48px), #000 calc(50% + var(--cbg-iw) / 2 - 48px), transparent calc(50% + var(--cbg-iw) / 2));
+      -webkit-mask-composite:source-in;
+      mask-image:linear-gradient(to bottom, #000 15%, transparent), linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 48px), #000 calc(50% + var(--cbg-iw) / 2 - 48px), transparent calc(50% + var(--cbg-iw) / 2));
+      mask-composite:intersect; }
+    body.sr-cbg-top .sr-cbg::before { height:auto; bottom:0;
+      -webkit-mask-image:linear-gradient(to bottom, #000 15%, transparent), linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 40px), transparent calc(50% - var(--cbg-iw) / 2 + 88px), transparent calc(50% + var(--cbg-iw) / 2 - 88px), #000 calc(50% + var(--cbg-iw) / 2 - 40px));
+      -webkit-mask-composite:source-in;
+      mask-image:linear-gradient(to bottom, #000 15%, transparent), linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 40px), transparent calc(50% - var(--cbg-iw) / 2 + 88px), transparent calc(50% + var(--cbg-iw) / 2 - 88px), #000 calc(50% + var(--cbg-iw) / 2 - 40px));
+      mask-composite:intersect; }
+  }
+  /* ★ (2026-12-15 20:44, 펜닐 제보 — 위아래 전체 폭에서 위 고정 칸과 그 아래 그림이 잘리는 선이 보이며 어긋남) 고정 칸 그림을 '고정 칸 기준'으로 따로 계산해 그리던 것 →
+     화면 전체 그림과 똑같이 '화면 기준(position:fixed)'으로 그리고 고정 칸 높이만큼만 잘라(clip-path) 보임 — 같은 규칙·같은 자리라 어긋날 수 없음
+     (시험 브라우저에선 같은 자리로 계산됐지만 Windows 배율 1.25 흉내에서 경계에 1px 줄이 생겼음). 고정 칸 바깥 양옆은 그림자 띠로 바탕색을 덮어 두 번 겹치지 않게 */
+  body.sr-cbg-full .sr-cbg { left:0; right:0; width:auto; transform:none; overflow:visible; clip-path:inset(0 -9999px var(--cbg-cut, 0px) -9999px); background:transparent; }
+  body.sr-cbg-full .sr-cbg::after { content:""; position:fixed; top:0; left:0; width:var(--cbg-w, 100vw); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 2px); background:#121212; z-index:-1; } /* ★ (2026-12-15 20:48) 검은 바탕도 그림과 같은 화면 기준 요소로 — 일반 바탕·그림자 띠였을 때 그림과 잘리는 반올림이 달라 경계 한 줄에 그림만 남아 밝은 1px 줄(배율 1.25 시험) */
+  body.sr-cbg-full .sr-fix.is-on { background:transparent; } /* ★ (2026-12-15 20:47) 고정 칸의 검은 바탕은 위 그림 층(.sr-cbg)이 대신 — 고정 칸 아래 끝이 픽셀 사이(예: 275.6px)에 걸리면 그 줄 하나가 두 층이 반씩 섞여 어두운 1px 줄이 생겼음(시험: 폰·배율 1.25). 그림 층 아래 끝은 --cbg-cut 으로 화면 픽셀 경계에 맞춤 */
+  body.sr-cbg-full .sr-cbg > i { position:fixed; top:-8px; left:-8px; right:auto; bottom:auto; width:calc(var(--cbg-w, 100vw) + 16px); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 10px); }
+  @media (min-aspect-ratio: 1/1) { body.sr-cbg-full .sr-cbg::before { position:fixed; top:-40px; left:-40px; right:auto; width:calc(var(--cbg-w, 100vw) + 80px); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 100px); } /* ★ (2026-12-15 21:49) 흐림(28px) 번짐 폭만큼 아래로 더(고정 칸 끝 + 60px) — 끝에 딱 맞추면 흐림이 아래 끝에서 투명하게 번져 PC 경계가 옅어졌음(시험). 평소엔 clip-path 로 고정 칸 끝에서 잘림 */ }
+  /* ★ (2026-12-15 21:45, '다시 확인' 검토) 고정 칸 안의 화면 기준 요소(그림·검은 바탕·흐린 양옆) 높이를 고정 칸 아래 끝(--cbg-hb)까지만 — 아이폰·아이패드 WebKit 에
+     돌리거나 두 손가락 확대 뒤 clip-path 가 화면 기준 자식을 안 자르는 버그(bugs.webkit.org 221261, 미해결)가 있어, 그때 화면 전체 크기의 검은 바탕이 아래 내용을 다 덮을 수 있었음.
+     그림 크기는 '화면 전체를 덮는 크기'를 식으로 적어(요소 높이와 무관) 화면 전체 그림과 똑같이 — 화면 전체 그림도 같은 식(종전 cover 와 같은 값) */
+  body.sr-cbg-full .sr-cbg > i, body.sr-cbg-full .sr-cbgp > i { background-size:max(calc(var(--cbg-w, 100vw) + 16px), calc((var(--cbg-h, 100vh) + 16px) * var(--cbg-ar, .7))) auto; }
+  @media (min-aspect-ratio: 1/1) {
+    body.sr-cbg-full .sr-cbg > i, body.sr-cbg-full .sr-cbgp > i { background-size:auto var(--cbg-h, 100vh); }
+    body.sr-cbg-full .sr-cbg::before, body.sr-cbg-full .sr-cbgp::before { background-size:max(calc(var(--cbg-w, 100vw) + 80px), calc((var(--cbg-h, 100vh) + 80px) * var(--cbg-ar, .7))) auto; }
+  }
+  /* ★ (2026-12-15 20:44, 펜닐 제보 — 도서 목록(목록 보기)에 검은색) 위아래 전체 폭에서 목록 보기 줄 바탕 #1e1e1e → 반투명, 파일 이름 #999 → 밝게 */
+  body.sr-cbg-full .vols-list .vol { background:transparent; border-color:transparent; } /* ★ (2026-12-15 21:17, 펜닐 요청) 위아래 전체 폭: 도서 목록(목록 보기) 줄의 바탕·테두리 빼기(선 두께는 남겨 크기·위치 그대로, 고른·본·마우스 표시는 그대로) — 20:44 판의 반투명 바탕 대신 */
+  body.sr-cbg-full .vols-list a .vol-file:not(#_) { color:#cfcfcf !important; } /* ★ (2026-12-15 20:47) css/darkmode.css 의 '.dark-mode a .vol-file:not(#_)' (#9aa0a6 !important) 가 이겨 안 바뀌었음 */
   .dark-mode .sr-desc, [data-theme="dark"] .sr-desc { color:#ccc; }
   .dark-mode .sr-tbl dt, [data-theme="dark"] .sr-tbl dt { color:#aaa; }
   .dark-mode .chip-author, [data-theme="dark"] .chip-author { background:#1a2a45; border-color:#34507f; color:#9ec1ff !important; }
@@ -407,6 +488,7 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
   #vols.vols-grid { padding:0 5px; } /* ★ (2026-11-20 20:55, 펜닐 요청 — fix257) PC 도 다시 양옆 5px 들여 상세 칸 선과 맞춤(관리자 표지 크기 135px 고정 칸이면 1176px 줄에 8칸 그대로). 아래 fix255 설명은 기록 — 표지 크기 설정이 없으면(최소 120px 늘어나는 칸) 1200px 이상에서 9 → 8칸 / fix255: PC 는 양옆 들임 없음 — fix254 의 PC 3px 들임 때문에 기본 표지 설정(최소 120px)에서 한 줄 9칸이 8칸이 됐음(줄 폭 1176px = 9칸이 딱 맞는 폭). 칸 수를 지키려 PC 는 예전처럼(선이 칸 밖에 나옴), 칸 수가 정해진 폰·태블릿만 아래에서 5px 들임 */
   /* [기록 — ★ fix257 에서 PC 도 다시 들임(아래 5px)] .sr-same-row 양옆 들임은 폰·태블릿(아래, 한 줄 칸 수 고정)만 — ★ (2026-11-20 16:49, fix256) PC 같은 작가 격자도 들이면 창 폭이 경계 근처일 때 한 칸 줄었음(예: 622px 5 → 4칸). PC 는 예전처럼 들임 없음 */
   .sr-same-row { padding-left:5px; padding-right:5px; } /* ★ (2026-11-20 20:55 fix257) PC 도 양옆 5px(권 그리드와 같은 줄 폭 → 같은 칸 수·같은 크기) */
+  .sr-same-row { grid-auto-flow:column; grid-template-rows:auto; grid-auto-columns:minmax(120px, 1fr); overflow-x:auto; padding-top:5px; padding-bottom:5px; margin-top:-5px; } /* ★ (2026-12-14 21:21, 펜닐 요청 — v2.5.13) PC 같은 작가도 한 줄(넘치면 옆으로 — 아래 점·마우스 끌기는 js/mc-hdots.js). 칸 폭은 위 격자 칸과 같게(관리자 표지 크기면 function.php 가 같은 값), 위아래 5px 는 회색 선이 줄 틀에 잘리지 않게. 폰·태블릿은 아래 규칙이 덮음(flex) */
   .vols-list .vol { padding:4px; }
   @media (max-width:576px), (orientation:landscape) and (max-height:500px) and (pointer:coarse) {
     #vols.vols-grid { padding:0 5px; }
@@ -429,9 +511,11 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
 <?php endif; ?>
 <?php if (function_exists('mc_icons_script')) echo mc_icons_script(); /* ★ (2026-11-05 23:15) 아이콘 변환을 본문보다 먼저 시작 — 예전 이모지가 잠깐 보였다가 바뀌던 것(페이지 끝의 같은 스크립트는 다시 실행되지 않음) */ ?>
 </head>
-<body>
-<div class="lib-wrap">
-<?php if ($db && $series): ?><div class="sr-fix"><?php endif; // ★ (2026-11-19 08:08, 펜닐 요청 — fix235) 위 단추 줄 + 상세 정보를 위에 고정(아래 목록만 스크롤) ?>
+<body<?php if ($sr_cbg !== 'off') echo ' class="sr-cbg-' . $sr_cbg . '"'; /* ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 */ ?>>
+<div class="lib-wrap<?php if ($sr_cbg === 'full') echo ' dark-mode'; /* ★ (2026-12-15 16:41) 위아래 전체 폭 = 본문 칸 전체를 다크 규칙으로 */ ?>">
+<?php if ($sr_cbg === 'full'): ?><div class="sr-cbgp" aria-hidden="true"><i></i></div><?php endif; // ★ (2026-12-15 16:41) 본문 칸 밖 → 안 맨 앞으로 옮김 ?>
+<?php if ($db && $series): ?><div class="sr-fix<?php if ($sr_cbg === 'top') echo ' dark-mode'; /* ★ (2026-12-15 16:41) 위쪽 전체 폭 = 고정 칸만 다크 규칙으로 */ ?>"><?php endif; // ★ (2026-11-19 08:08, 펜닐 요청 — fix235) 위 단추 줄 + 상세 정보를 위에 고정(아래 목록만 스크롤) ?>
+<?php if ($sr_cbg !== 'off'): ?><div class="sr-cbg" aria-hidden="true"><i></i></div><?php endif; // ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 ?>
   <div class="lib-top">
     <a id="libBack" class="btn btn-sm btn-outline-secondary" href="browse.php<?php echo $bidx_query; /* ★ (2026-11-12 23:11 fix132) 기본 = 서재(들어온 목록을 알면 mc_up_back_js 가 그 목록으로 바꿈) */ ?>">← <?php echo __h('fav_shelf_back'); ?></a>
     <a class="btn btn-sm btn-outline-secondary" href="browse.php<?php echo $bidx_query; ?>"><?php echo mc_lib_glyph_svg(16, ' style="vertical-align:-3px"'); /* ★ (2026-11-20 11:04 fix246) 서재 아이콘 = 우드톤 책장 / ★ (11:22 fix247) 바탕 없이 책 그림만 */ ?> <?php echo __h('lib_browse'); ?></a><?php // ★ (2026-11-04 00:29) 서재 아이콘(다른 화면과 같게, 예전 🔎) / ★ (2026-11-04 09:40) 📚 이모지는 다른 그림(세로줄 넷)으로 바뀌어 browse 서재 제목과 같은 '꽂힌 책' 선 그림으로 ?>
@@ -479,6 +563,42 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     </div>
   </div>
 </div><?php /* fix235 .sr-fix 끝 */ ?>
+<?php if ($sr_cbg !== 'off'): ?>
+<script>
+// ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 = 위 표지(#srCover)와 같은 그림 — 권을 고르면 표지가 바뀌므로 지켜보다 같이 바꿈(표지를 못 읽으면 배경도 비움)
+//   --cbg-w/--cbg-h = 스크롤 바를 뺀 화면 크기 — 위쪽 띠가 가로 스크롤 바를 만들지 않게 + 위아래 전체 폭에서 고정 칸 그림과 화면 전체 그림이 똑같이 겹치게
+(function () {
+  var cov = document.getElementById('srCover'), de = document.documentElement; if (!cov) return;
+  // ★ (2026-12-15 16:41, 펜닐 제보 — 표지보다 많이 흐림) 먼저 지금 썸네일로 바로 깔고, 같은 주소 + &bg=1(배경용 큰 그림, 긴 변 1200)을 받으면 바꿔 끼움(흐림 없이 — html[data-cbg-hi]).
+  //   그사이 권을 바꿨거나 큰 그림을 못 만들어 썸네일이 왔으면(긴 변 500 미만) 그대로 둠
+  var seq = 0;
+  function img() {
+    var u = cov.getAttribute('src') || '', ok = !!u && cov.style.visibility !== 'hidden', my = ++seq;
+    de.style.setProperty('--cbg-img', ok ? 'url(' + JSON.stringify(cov.src) + ')' : 'none');
+    de.removeAttribute('data-cbg-hi');
+    if (!ok || !/thumb\.php\?/.test(cov.src)) return;
+    var big = cov.src + '&bg=1', im = new Image();
+    im.onload = function () {
+      if (my !== seq) return;
+      if (im.naturalWidth > 0 && im.naturalHeight > 0) de.style.setProperty('--cbg-ar', String(im.naturalWidth / im.naturalHeight)); // ★ (2026-12-15 20:29) 넓은 화면에서 그림 폭 = 화면 높이 × 이 비율(썸네일을 못 받아도 비율은 같음)
+      if (Math.max(im.naturalWidth, im.naturalHeight) < 500) return;
+      de.style.setProperty('--cbg-img', 'url(' + JSON.stringify(big) + ')'); de.setAttribute('data-cbg-hi', '1');
+    };
+    im.src = big;
+  }
+  function size() { de.style.setProperty('--cbg-w', de.clientWidth + 'px'); de.style.setProperty('--cbg-h', de.clientHeight + 'px'); cut(); }
+  // ★ (2026-12-15 20:47) 위아래 전체 폭: 고정 칸 그림 층 아래 끝을 화면 픽셀 경계로 내림(배율 1.25 등에서 반 픽셀 섞임 줄 방지) — 고정 칸 크기가 바뀌면 다시
+  var fx = document.body.classList.contains('sr-cbg-full') ? document.querySelector('.sr-fix') : null;
+  function cut() { if (!fx) return; var b = fx.getBoundingClientRect().bottom, r = window.devicePixelRatio || 1, sn = Math.floor(b * r + 0.001) / r; de.style.setProperty('--cbg-cut', Math.max(0, b - sn).toFixed(3) + 'px'); de.style.setProperty('--cbg-hb', b.toFixed(3) + 'px'); /* ★ (2026-12-15 21:45 · 21:50) 고정 칸 아래 끝(실제 값) — 위 화면 기준 요소는 여기서 2px 더 길게, 정확한 끝은 clip-path(--cbg-cut)가 자름(요소 끝과 자르는 선이 겹치면 배율 1.25 경계에 줄이 생겼음) */ }
+  if (fx && window.ResizeObserver) new ResizeObserver(cut).observe(fx, { box: 'border-box' }); // ★ (2026-12-15 21:48) 바깥 크기로 — 기본(안쪽 내용 크기)은 '고정됨(is-on)'으로 아래 여백 12px 만 늘 때 못 알아채 고정 칸 끝을 12px 짧게(421 ↔ 433) 잡았음(시험)
+  if (fx && window.MutationObserver) new MutationObserver(cut).observe(fx, { attributes: true, attributeFilter: ['class'] }); // ★ (2026-12-15 21:48) 고정됨 표시가 바뀔 때도(바깥 크기 감시를 모르는 옛 브라우저 대비)
+  img(); size();
+  if (window.MutationObserver) new MutationObserver(img).observe(cov, { attributes: true, attributeFilter: ['src', 'style'] });
+  cov.addEventListener('error', function () { de.style.setProperty('--cbg-img', 'none'); });
+  window.addEventListener('resize', size);
+})();
+</script>
+<?php endif; ?>
 <script>
 // ★ (2026-11-19 08:14, 펜닐 요청 — fix237) 고정할 부분(위 단추 줄+상세)이 화면에 다 들어가고 목록 자리 150px 이 남으면 고정, 아니면 예전대로 같이 스크롤
 (function () {

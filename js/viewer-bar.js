@@ -714,6 +714,7 @@
     if (tzCss) tzCss.textContent = n < 100 ? '#lightgallery img.lg-item{zoom:' + (n / 100) + '}' : '';
     if (tzLbl) tzLbl.textContent = n + '%';
     if (el) { var r = el.getBoundingClientRect(); window.scrollBy(0, r.top + r.height * c.frac - (barH() + 2)); }
+    try { window.dispatchEvent(new Event('mcv-anchor-reset')); } catch (x) {} // ★ (2026-12-14 23:50, 펜닐 제보 — v2.5.13) 툰모드 '보는 곳 붙잡기'(viewer.php, 아이폰)에 알림 — 크기를 바꾸고 이미 제자리로 맞췄으니 그 스크롤을 밀림으로 보고 또 되돌리지 않게(안 하면 20쪽 → 17·15·13쪽)
     sched();
   }
   if (morePop) morePop.addEventListener('click', function (e) {

@@ -1350,6 +1350,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['mode'] ?? '') === 'config_
     $settings['library'] = array_merge(is_array($settings['library'] ?? null) ? $settings['library'] : [], [
         'card_click' => in_array($_lib_click_in, ['viewer', 'detail'], true) ? $_lib_click_in : 'viewer',
     ]);
+    // ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 (off=끔 / top=위쪽 전체 폭 / full=위아래 전체 폭) — 값이 안 왔으면 저장된 값 그대로
+    $_lib_cbg_in = (string)($_POST['library_detail_cover_bg'] ?? ($settings['library']['detail_cover_bg'] ?? 'off'));
+    $settings['library']['detail_cover_bg'] = in_array($_lib_cbg_in, ['off', 'top', 'full'], true) ? $_lib_cbg_in : 'off';
     
     // ✅ 회원 설정
     $settings['registration'] = [
@@ -3691,6 +3694,14 @@ $_tl_ranges = function_exists('mc_thumb_layout_fields') ? mc_thumb_layout_fields
 </select>
 <small class="text-muted d-block"><?php echo __h("adm_lib_click_help"); ?></small>
 <?php if (!class_exists('PDO') || !in_array('sqlite', PDO::getAvailableDrivers(), true)): ?><small class="text-danger d-block"><?php echo __h("lib_no_sqlite"); ?></small><?php endif; ?>
+</td></tr>
+
+<?php $_lib_cbg_cur = (string)($_loaded_settings['library']['detail_cover_bg'] ?? 'off'); // ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) ?>
+<tr class="border-bottom"><td class="text-right"><?php echo __h("adm_lib_cover_bg"); ?></td><td class="">
+<select name="library_detail_cover_bg" class="form-control form-control-sm" style="width:auto;display:inline-block;">
+<?php foreach (['off' => 'adm_lib_cbg_off', 'top' => 'adm_lib_cbg_top', 'full' => 'adm_lib_cbg_full'] as $_bv => $_bk): ?>  <option value="<?php echo $_bv; ?>"<?php echo $_lib_cbg_cur === $_bv ? ' selected' : ''; ?>><?php echo __h($_bk); ?></option>
+<?php endforeach; ?></select>
+<small class="text-muted d-block"><?php echo __h("adm_lib_cbg_help"); ?></small>
 </td></tr>
 
 <tr class="cfg-cat" id="cfg-cat-viewer"><td colspan="2"><?php echo __h("adm_cfg_cat_viewer"); ?></td></tr>

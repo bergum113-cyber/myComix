@@ -6989,6 +6989,12 @@ if (!$_mc_root_view && !(isset($is_root) && $is_root == true)) {
     for ($i = 1; $i < count($_mc_arr) - 1; $i++) $_mc_up .= "/" . $_mc_arr[$i];
     $_mc_up_url = 'index.php?dir=' . encode_url($_mc_up) . '&page=' . validate_page(get_param('uppage', 'int', 0)) . $bidx_param;
 }
+// ★ (2026-12-20 12:54, 펜닐 '폴더 표지([cover].jpg)가 있으면 갱신이 안 되던 것 개선') 자동 표지가 지금 이름 순 첫 책을 따라가게 — 열 때 한 번(첫 책 썸네일이 이미 있으면 이 화면부터),
+//   화면을 다 그린 뒤 한 번 더(이번에 새로 넣은 첫 책의 썸네일이 목록을 그리며 만들어졌으면 — 위 폴더 카드·다음 화면부터)
+if (!empty($getdir) && trim((string)$getdir, '/') !== '' && function_exists('mc_folder_cover_follow') && is_dir($dir)) {
+    try { mc_folder_cover_follow($dir); } catch (\Throwable $e) {}
+    $__mc_cf_dir = $dir; register_shutdown_function(function () use ($__mc_cf_dir) { try { mc_folder_cover_follow($__mc_cf_dir); } catch (\Throwable $e) {} });
+}
 $_mc_cover_shown = ($use_cover == "y" && !empty($getdir) && is_file($dir . "/[cover].jpg"));
 $_mc_cover_url = $_mc_cover_shown ? 'thumb.php?file=' . encode_url($getdir) . '&type=cover&v=' . (int)@filemtime($dir . "/[cover].jpg") . $bidx_param : ''; // ★ (2026-11-04 09:44) 표지를 바꾸면 주소가 바뀌어 브라우저가 옛 그림(하루 캐시)을 쓰지 않게
 $_mc_up_key = ($_mc_up_url === '') ? '' : ((int)$current_bidx . '|' . trim((string)$_mc_up, '/')); // ★ (2026-11-08 fix80) 위 폴더의 위치 기억 열쇠(콘텐츠 폴더 번호|폴더)
@@ -7965,6 +7971,19 @@ if (is_array($fileinfo_data)) {
 }
 
 $zip_file = $dir . '/' . $fileinfo;
+// ★ (2026-12-20 13:02, 펜닐 '알아서 안전하게' — 같은 이름 파일을 서버에 직접 덮어쓰면 책 정보(.json)가 옛것으로 남던 것)
+//   같은 이름으로 덮어쓰면 폴더 시각·항목 수가 그대로라(Windows) 목록 캐시가 그대로 쓰여 옛 쪽수·썸네일이 남았음(myComix 업로드 버튼은 덮어쓸 때 이미 지움).
+//   목록 캐시에 적힌 이 책의 시각·크기와 지금 파일이 다르면 이 책의 정보 파일(.json·그림/영상 목록)만 지우고 아래에서 새로 만듦 — 썸네일·표지 파일은 건드리지 않음.
+//   이 폴더의 목록 캐시는 화면을 다 그린 뒤 지워 다음에 새 시각·크기로 다시 만듦(안 그러면 매번 다시 만듦). 압축 책만
+if (is_array($fileinfo_data) && isset($fileinfo_data['time'], $fileinfo_data['size']) && preg_match('/\.(zip|cbz|rar|cbr|7z|cb7)$/i', (string)$fileinfo)) {
+    $__mc_ft = @filemtime($zip_file); $__mc_fs = @filesize($zip_file);
+    if ($__mc_ft !== false && $__mc_fs !== false && ((int)$fileinfo_data['time'] !== (int)$__mc_ft || (int)$fileinfo_data['size'] !== (int)$__mc_fs)) {
+        foreach ([get_cache_json_path($zip_file), $zip_file . '.image_files.json', $zip_file . '.video_files.json'] as $__mc_cf) { if (is_file($__mc_cf)) @unlink($__mc_cf); }
+        $cached_totalpage = $cached_pageorder = $cached_viewer = null;
+        if (empty($GLOBALS['__mc_lc_stale'])) { $GLOBALS['__mc_lc_stale'] = true; $__mc_lcf = $dir . '/.filelist_cache.json'; register_shutdown_function(function () use ($__mc_lcf) { @unlink($__mc_lcf); }); }
+        if (function_exists('mc_thumb_log')) mc_thumb_log('file_changed', ['file' => $zip_file, 'old' => (int)$fileinfo_data['size'] . '/' . (int)$fileinfo_data['time'], 'new' => (int)$__mc_fs . '/' . (int)$__mc_ft]);
+    }
+}
 
 // ✅✅✅ [I/O 최적화] 캐시에 값이 없을 때만 .json 파일 읽기
 // - 캐시에 totalpage가 있으면 스킵 (대부분의 경우)

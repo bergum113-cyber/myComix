@@ -3541,6 +3541,19 @@ function computeDisplayedBox(containerRect, imgNaturalW, imgNaturalH) {
 function tapHandler(ev) {
   if (ev.target?.closest?.('.lg-toolbar, .lg-actions, .lg-close, .lg-prev, .lg-next, .lg-thumb-outer, .lg-sub-html')) return;
 
+  // ★ (2026-12-17 00:16, 펜닐 제보 — 북모드도 두 손가락 확대·축소 때 쪽이 넘어감) 손가락이 닿는 순간 넘기던 것을 손을 뗄 때(아래 mcBookTouchEnd)로 —
+  //   두 번째 손가락이 닿으면 취소. 판단 자리는 지금처럼 처음 닿은 곳. 확대해 있는 동안(배율 ≠ 1)은 넘기지 않음. 마우스는 그대로 누르는 순간
+  if (mcBookZoomed()) { mcBookTap = null; return; }
+  // ★ (2026-12-17 08:56, 다시 점검) 손가락만(pointerType 'touch') 손 뗄 때로 — 펜은 예전처럼 누르는 순간. 처음 판은 펜도 미뤘는데 Windows 펜은 touchstart·touchend 가 없어
+  //   (click 은 아래 짧은 탭 막기가 막음) 펜으로 눌러도 쪽이 안 넘어갔음(시험: 40 → 40). 아이패드 펜슬처럼 터치 신호도 함께 오는 펜(touchType 'stylus')은 손가락으로 적지 않음(두 번 넘김 방지)
+  if (ev.type === 'touchstart' || (ev.type === 'pointerdown' && ev.pointerType === 'touch')) {
+    if (ev.type === 'touchstart') {
+      var t0 = ev.touches && ev.touches[0];
+      mcBookTap = (ev.touches && ev.touches.length === 1 && t0 && t0.touchType !== 'stylus' && !/\bmcv-fit-[wh]\b/.test(document.body.className)) ? { x: t0.clientX, y: t0.clientY, target: ev.target } : null;
+    }
+    return;
+  }
+
   if (ev.changedTouches && ev.changedTouches.length > 1) return;
 
   // ★ (2026-11-04 18:00) 화면 맞춤 너비·높이: 그림을 밀어(스크롤) 보므로 누르는 순간(touchstart·pointerdown)에 넘기지 않고,
@@ -3619,11 +3632,30 @@ function tapHandler(ev) {
   }
 }
 
+  // ★ (2026-12-17 00:16) 터치 쪽 넘김을 손 뗄 때 — tapHandler 가 적어 둔 처음 닿은 자리로 판단. 다른 손가락이 남아 있으면(두 손가락) 넘기지 않음.
+  //   아래 짧은 탭 막기(document touchend)보다 먼저 받으려고 window 에서 받음. preventDefault 로 뒤따르는 click(길게 누른 경우)이 한 번 더 넘기지 않게
+  var mcBookTap = null;
+  function mcBookZoomed() { var v = window.visualViewport; return !!(v && Math.abs((v.scale || 1) - 1) > 0.02); }
+  function mcBookTouchEnd(ev) {
+    var s = mcBookTap;
+    if (!s) return;
+    mcBookTap = null;
+    if (ev.type !== 'touchend' || (ev.touches && ev.touches.length)) return;
+    if (!document.querySelector('.lg-outer.lg-visible') || mcBookZoomed()) return;
+    if (ev.cancelable) ev.preventDefault();
+    tapHandler({ type: 'mctap', target: s.target, clientX: s.x, clientY: s.y });
+  }
+  window.addEventListener('touchend', mcBookTouchEnd, { passive: false, capture: true });
+  window.addEventListener('touchcancel', mcBookTouchEnd, true);
+
   outer.addEventListener('click', tapHandler, true);
   outer.addEventListener('pointerdown', tapHandler, true);
   outer.addEventListener('touchstart', tapHandler, {passive:false, capture:true});
 
   $(document).one('onBeforeClose.lg onCloseAfter.lg', function(){
+    window.removeEventListener('touchend', mcBookTouchEnd, true);
+    window.removeEventListener('touchcancel', mcBookTouchEnd, true);
+    mcBookTap = null;
     outer.removeEventListener('click', tapHandler, true);
     outer.removeEventListener('pointerdown', tapHandler, true);
     outer.removeEventListener('touchstart', tapHandler, true);
@@ -6666,6 +6698,7 @@ document.addEventListener("DOMContentLoaded", function () {
       clearTimeout(timeoutId);
       
       img.src = tempImg.src;
+      try { if (img.dataset && img.dataset._arSet && tempImg.naturalWidth > 0 && tempImg.naturalHeight > 0) { img.style.aspectRatio = tempImg.naturalWidth + ' / ' + tempImg.naturalHeight; img.style.width = (img.dataset._arSet === 'f' ? tempImg.naturalWidth + 'px' : ''); } } catch (eAr) {} // ★ (2026-12-17 01:42) 높이 예약한 칸은 받은 그림의 실제 비율로(아래 [B단계2]) — 폭은 기억한 쪽 = width 속성(예전과 같음) · 가장 많은 크기로 잡은 쪽 = 그림 폭
       img.classList.add('loaded');
       img.classList.remove('lazyload');
       imageStatus.set(imgIndex, 'loaded');
@@ -7229,6 +7262,7 @@ if (file) {
       //   [왜] 아이폰 흉내 시험: 80쪽으로 연 뒤 위쪽 그림이 불러와지는 동안 ▲(부드럽게 맨 위로)가 끝까지 못 가고 끊겼음 — 되돌리는 스크롤이 부드러운 스크롤·관성을 끊음
       //   (붙잡기 전에도 위치 맞추기가 도는 동안은 같았으나, 붙잡기로 그 시간이 '위쪽 그림을 다 받을 때까지'로 길어짐). 가만히 볼 때 저절로 밀리는 것만 막으면 됨
       var busyTill = 0, touching = 0, natN = 0; // natN: ★ (2026-12-15 17:31) SOFT — 브라우저가 스스로 보정한 횟수
+      var sfFix = 0, sfSkip = ''; // ★ (2026-12-17 00:32, 펜닐 기록 파일 — 아이폰 툰 이어보기 쪽·% 가 계속 바뀜, 원인 확인용 기록) SOFT 되돌린 횟수·건너뛴 까닭(b 움직이는 중·z 확대·t 확대 끝 지키는 중·o 방향이 달라 안 옮김·y 맨 위 — 01:07 부터 n 브라우저에 맡김은 없앰)
       function busy(){ return touching > 0 || Date.now() < busyTill; }
       function poke(ms){ busyTill = Math.max(busyTill, Date.now() + ms); }
       ['wheel', 'keydown', 'touchmove'].forEach(function(t){ window.addEventListener(t, function(){ poke(350); }, { passive: true, capture: true }); });
@@ -7282,12 +7316,18 @@ if (file) {
         if (SOFT) { // ★ (2026-12-15 16:58 · 2026-12-15 17:31 고침) 아이폰 SOFT — 위쪽 그림이 커져 그 그림이 '문서 안에서' 내려간 만큼(화면 위치 + 스크롤 = 스크롤과 무관)만 되돌림
           //   [2026-12-15 17:31 고친 까닭] 16:58 판은 '화면에서 움직인 만큼'이라 손가락 이벤트 없는 스크롤(상태 막대 톡 → 맨 위로 등 브라우저가 직접 하는 부드러운 스크롤)을 밀림으로 알고 되돌렸음
           //   (재현: 스크롤 고정이 되는 아이폰 흉내에서 브라우저 부드러운 맨 위로 → 24000 에서 안 움직임, 고치기 전 코드는 0)
-          //   화면 위치가 그대로면(브라우저가 같은 순간 이미 보정) 안 되돌림 — 그런 일이 두 번이면 이 브라우저는 보정이 되는 것으로 보고 그 뒤로 맡김(natN)
+          //   화면 위치가 그대로면(브라우저가 같은 순간 이미 보정) 안 되돌림 — 그런 일이 두 번이면 이 브라우저는 보정이 되는 것으로 보고 그 뒤로 맡김(natN) (→ 2026-12-17 01:07 맡기지 않게 바꿈, 아래)
           //   움직이는 중(손가락·관성)·확대 중·mcToonZoom 이 지키는 중은 기준만 새로
           var _nt = anc.getBoundingClientRect().top, _y = curY(), _g = (_nt + _y) - (ancTop + ancY);
           if (Math.abs(_g) >= 1) {
-            if (Math.abs(_nt - ancTop) < 1) natN++; // 위쪽이 커졌는데 화면 위치 그대로 = 브라우저가 보정함
-            else if (natN < 2 && !busy() && !zoomed() && !(window.__mcTzBusy && window.__mcTzBusy()) && _y > 0) { window.scrollBy(0, _g); _nt = anc.getBoundingClientRect().top; _y = curY(); }
+            // ★ (2026-12-17 01:07, 펜닐 기록 파일 — sf=1/15/- → 2/15/n → 2/15/nnnn 에서 41 → 30쪽) 아이폰 크롬(iOS 27.3)은 가끔만 스스로 보정함 → '두 번 보정하면 그 뒤로 맡김(natN)'이
+            //   두 번 뒤 손을 떼 그다음부터 아무도 안 지켰음. → 맡기지 않고 그때마다: 화면에서 실제로 밀린 만큼(_sd)과 문서 안에서 내려간 만큼(_g) 중 작은 쪽만 되돌림
+            //   (브라우저가 다 보정 = 화면 0 → 안 함 · 안 함 = 전부 · 일부만 = 나머지 / 손가락 없이 브라우저가 하는 스크롤은 문서 위치가 그대로라 _g 0 → 안 함 — 12-15 17:31 고친 것 그대로)
+            var _sd = _nt - ancTop, _c = (_g > 0) === (_sd > 0) ? (Math.abs(_g) < Math.abs(_sd) ? _g : _sd) : 0;
+            if (Math.abs(_sd) < 1) natN++; // 위쪽이 커졌는데 화면 위치 그대로 = 브라우저가 보정함(기록용 횟수)
+            else if (Math.abs(_c) >= 1 && !busy() && !zoomed() && !(window.__mcTzBusy && window.__mcTzBusy()) && _y > 0) { window.scrollBy(0, _c); _nt = anc.getBoundingClientRect().top; _y = curY(); sfFix++; }
+            else sfSkip = (sfSkip + (Math.abs(_c) < 1 ? 'o' : busy() ? 'b' : zoomed() ? 'z' : _y <= 0 ? 'y' : 't')).slice(-8);
+            window.__mcSoftSt = natN + '/' + sfFix + '/' + (sfSkip || '-'); // ★ (2026-12-17 00:32) tz_jump 기록에 함께(아래 mcToonZoom)
           }
           ancTop = _nt; ancY = _y; return;
         }
@@ -7337,7 +7377,7 @@ if (file) {
       ['wheel', 'keydown', 'touchmove'].forEach(function(t){ window.addEventListener(t, input, { passive: true, capture: true }); });
       // 저절로 쪽이 바뀜(tz_jump) — 스크롤·그림 불러옴 때마다 보이는 쪽을 봄
       function chk(){ raf = 0; var a = top1(); if (!a) return; var p = a.pg;
-        if (prevPg >= 0 && Math.abs(p - prevPg) >= 2 && Date.now() - lastIn > 1000 && touching === 0 && jumps < 8) { jumps++; /* ★ (2026-12-15 00:53) 15 → 8: 기록은 한 화면 40줄까지(js/mc-ev.js)라 확대·축소 줄(tz_s·tz_e…)이 밀려나지 않게 */ lg('tz_jump', 'from=' + prevPg + '|to=' + p + '|age=' + (Date.now() - T0)); }
+        if (prevPg >= 0 && Math.abs(p - prevPg) >= 2 && Date.now() - lastIn > 1000 && touching === 0 && jumps < 8) { jumps++; /* ★ (2026-12-15 00:53) 15 → 8: 기록은 한 화면 40줄까지(js/mc-ev.js)라 확대·축소 줄(tz_s·tz_e…)이 밀려나지 않게 */ lg('tz_jump', 'from=' + prevPg + '|to=' + p + '|age=' + (Date.now() - T0) + (window.__mcSoftSt ? '|sf=' + window.__mcSoftSt : '')); } /* ★ (2026-12-17 00:32) sf = 아이폰 붙잡기 상태: 브라우저 보정 횟수/되돌린 횟수/건너뛴 까닭 */
         prevPg = p; }
       function later(){ if (!raf) raf = requestAnimationFrame(chk); }
       window.addEventListener('scroll', later, { passive: true }); box.addEventListener('load', later, true);
@@ -7481,16 +7521,32 @@ window._mcDimsCache = <?php echo json_encode($_mc_dims); ?>;
     var D = window._mcDimsCache;
     if (!D || typeof D !== 'object') return;
     if (!Object.keys(D).length) return; // 데이터 없으면 무동작(무회귀)
+    // ★ (2026-12-17 01:42) 크기를 모르는 쪽은 이 책에서 가장 많이 나온 크기로 칸을 잡음(만화는 대부분 같은 크기) — 일부 쪽만 기억한 책에서
+    //   아는 쪽은 처음부터 제 높이라 위치 맞추기가 일찍 끝나고, 그 뒤 모르는 쪽(250px → 실제)이 커지며 밀렸음(시험: 0~14쪽만 기억 + 스크롤 고정 없는 PC 에서 20쪽 → 16쪽).
+    //   받으면 아래 loadLazyImage 가 그 그림의 실제 크기로 바꿈. 속성(width·height)은 기억한 쪽만 — 모르는 쪽은 예전과 같이 둠
+    var FB = null;
+    try { var _cnt = {}, _best = 0; Object.keys(D).forEach(function(k){ var v = D[k]; if (v && v[0] > 0 && v[1] > 0) { var key = v[0] + 'x' + v[1]; _cnt[key] = (_cnt[key] || 0) + 1; if (_cnt[key] > _best) { _best = _cnt[key]; FB = [v[0], v[1]]; } } }); } catch (eFb) { FB = null; }
     function apply(img){
       try {
         if (!img || (img.dataset && img.dataset._arSet)) return;
         var m = (img.id || '').match(/^image(\d+)$/); // 단일 인덱스만(_left/_right 제외)
         if (!m) return;
-        var d = D[m[1]];
+        var d = D[m[1]], fb = false;
+        if (!(d && d[0] > 0 && d[1] > 0) && FB) { d = FB; fb = true; } // ★ (2026-12-17 01:42) 모르는 쪽은 가장 많은 크기로(위)
         if (d && d[0] > 0 && d[1] > 0) {
+          if (!fb) {
           img.setAttribute('width', d[0]);
           img.setAttribute('height', d[1]); // 실제 비율로 높이 예약(height=250px 대체) → img-fluid가 비례 스케일
-          if (img.dataset) img.dataset._arSet = '1';
+          }
+          // ★ (2026-12-17 01:42, 펜닐 기록 파일·요청 — 아이폰 이어보기 쪽이 계속 밀림) 위 width·height 속성만으로는 높이가 안 잡혔음 —
+          //   아직 안 받은 그림에도 1×1 투명 GIF 가 들어 있어 브라우저가 속성 비율 대신 그 GIF 비율을 써서 칸이 250px(min-height) →
+          //   받으면 585px 로 커지며 그만큼 화면이 밀렸음(재현: 120쪽 크기를 다 기억해도 안 받은 칸 250px). → 비율을 직접 지정(auto 없이)해 받기 전부터 실제 높이로.
+          //   받으면 아래 loadLazyImage 가 받은 그림의 실제 비율로 다시 맞춤(기억한 크기가 틀려도 찌그러지지 않게)
+          //   폭도 받은 그림과 같게(width 속성 = 받은 뒤 폭, 화면보다 넓으면 img-fluid 가 줄임) — 감싼 칸이 inline-block 이라 'width:100%'(img.lazyload)로는 폭이 안 정해져
+          //   비율만 주면 최소 높이 250px 에 맞춰 폭 167px 로 줄었음(시험으로 확인)
+          img.style.aspectRatio = d[0] + ' / ' + d[1];
+          img.style.width = d[0] + 'px';
+          if (img.dataset) img.dataset._arSet = fb ? 'f' : '1';
         }
       } catch(e){}
     }

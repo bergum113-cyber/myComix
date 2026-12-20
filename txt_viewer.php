@@ -2390,6 +2390,29 @@ render_viewer_i18n([
                 return;
             }
         }
+        // ★ (2026-12-17 07:00, 펜닐 요청 — 다른 뷰어도 이어보기 확인) 관리자가 TXT 글꼴 주소(웹 글꼴)를 지정했을 때, 이어 보기로 자리를 맞춘 '뒤에' 글꼴이 도착하면
+        //   줄바꿈이 달라져 다른 곳이 보이고 그 자리가 저장됐음(재현: 글꼴 6초 늦게 → 3000번째 줄이 2917번째 줄로). 글 전체가 글자 하나짜리 칸이라 브라우저 스크롤 고정도 못 붙잡음.
+        //   → 맞춘 뒤 20초 동안 본문 높이가 바뀌면 저장된 글자 자리로 다시 맞춤. 사람이 누르거나 굴리거나 키를 누르면 바로 그만(목차·검색 이동을 되돌리지 않게). 1단만(쪽 보기는 쪽 첫 글자부터 그려 그대로)
+        function mcTxtHold() {
+            if (currentLayout !== 'single' || !('ResizeObserver' in window)) return;
+            const t0 = Date.now(), evs = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
+            let stop = false, lastH = contentEl.offsetHeight, ro = null;
+            function quit() { if (stop) return; stop = true; try { if (ro) ro.disconnect(); } catch (e) {} evs.forEach((n) => window.removeEventListener(n, quit, true)); }
+            evs.forEach((n) => window.addEventListener(n, quit, { capture: true, passive: true }));
+            ro = new ResizeObserver(() => {
+                if (stop) return;
+                if (Date.now() - t0 > 20000 || currentLayout !== 'single' || !(SAVED_POSITION > 0)) { quit(); return; }
+                const h = contentEl.offsetHeight; if (h === lastH) return; lastH = h;
+                const tn = contentEl.firstChild; if (!tn || tn.nodeType !== Node.TEXT_NODE) return;
+                try {
+                    const ci = Math.min(SAVED_POSITION, tn.length - 1), rg = document.createRange();
+                    rg.setStart(tn, ci); rg.setEnd(tn, Math.min(ci + 1, tn.length));
+                    window.scrollTo(0, Math.max(0, window.pageYOffset + rg.getBoundingClientRect().top - topSafe() - SAVED_YOFF)); // 처음 맞출 때(아래)와 같은 계산
+                } catch (e) {}
+            });
+            ro.observe(contentEl);
+            setTimeout(quit, 20000);
+        }
         if (SAVED_POSITION > 0) {
             // 저장된 위치까지 콘텐츠 로드
             const neededChars = SAVED_POSITION + 5000;
@@ -2420,6 +2443,7 @@ render_viewer_i18n([
                 
                 progressFill.style.width = SAVED_PERCENT + '%';
                 readProgress.textContent = Math.round(SAVED_PERCENT) + '%';
+                try { mcTxtHold(); } catch (eH) {} // ★ (2026-12-17 07:00) 아래 설명
             }, 100);
         } else {
             progressFill.style.width = '0%';

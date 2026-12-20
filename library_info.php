@@ -14,6 +14,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || empty($_SESSION['user_id'])
 if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
 if (!is_file(__DIR__ . '/src/library.db')) { echo '{}'; exit; }
 require_once __DIR__ . '/library.php';
+if (is_file(__DIR__ . '/library_hitomi.php')) require_once __DIR__ . '/library_hitomi.php'; // ★ (2026-12-17 20:35) 언어 표시 이름(한국어·일본어…)
 $raw = (string)file_get_contents('php://input', false, null, 0, 200000);
 $d = json_decode($raw, true);
 $items = (is_array($d) && isset($d['items']) && is_array($d['items'])) ? $d['items'] : [];
@@ -30,5 +31,9 @@ foreach (array_slice($items, 0, 300) as $it) {
 $info = $ok ? mc_lib_list_info($db, $ok) : [];
 // 화면이 보낸 경로 그대로를 열쇠로(앞 '/'·'\\' 차이가 있어도 화면에서 찾을 수 있게)
 $out = [];
+// ★ (2026-12-17 22:56) 칩을 누르면 갈 서재 주소 끝 — 작품 상세(series.php)와 같은 규칙: 서재에서 다른 폴더 하나를 골라 둔 채면 '전체'로(그 폴더 범위로 찾아 0건이 되지 않게)
+$__ss = $_SESSION['mc_lib_scope'] ?? 'all';
+foreach ($info as &$__i) { $__b = (int)($__i['b'] ?? 0); $__i['sq'] = '&bidx=' . $__b . ((is_string($__ss) && $__ss !== 'all' && $__ss !== (string)$__b) ? '&scope=all' : ''); unset($__i['b']); }
+unset($__i);
 foreach ($ok as $o) { $k = $o[0] . '|' . $o[1]; if (isset($info[$k])) $out[$o[0] . '|' . $o[2]] = $info[$k]; }
 echo $out ? json_encode($out, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) : '{}';

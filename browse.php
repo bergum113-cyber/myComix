@@ -12,6 +12,7 @@ $_lib_t0 = microtime(true);
 require_once __DIR__ . "/bootstrap.php";
 handle_timeout_popup();
 require_once __DIR__ . "/library.php";
+require_once __DIR__ . "/search_translate.php"; // ★ (2026-12-19 12:00, 펜닐 요청 '폴더 검색처럼 서재 검색도 한영 검색어 연결') 관리자 '한영 검색어 연결' 사전(폴더 검색과 같은 함수)
 
 $bidx = init_bidx();
 // ★ (2026-10-30) 보는 범위 — 'all'(모든 콘텐츠 폴더 통합) 또는 폴더 번호. 고른 값은 세션에 기억(탐색 화면 안 링크·상세에서 돌아와도 유지)
@@ -57,6 +58,38 @@ $f_tag    = (int)($_GET['tag'] ?? 0);
 $f_status = in_array(($_GET['status'] ?? ''), ['ongoing', 'completed', 'hiatus'], true) ? $_GET['status'] : '';
 $f_unread = !empty($_GET['unread']);
 $f_q      = mc_lib_clean(mc_lib_nfc(mb_substr(is_string($_GET['q'] ?? null) ? $_GET['q'] : '', 0, 100, 'UTF-8'))); // ★ (2026-11-02 09:06) 배열이면 경고
+// ★ (2026-12-19 12:00, 펜닐 요청 '폴더 검색처럼 서재 검색도 한영 검색어 연결')
+//   폴더 검색(index.php show_search_results)과 같은 판단 — 한글이 있으면 한→영, 영어·띄어쓰기만이면 영→한.
+//   한 낱말이면 짝 말을 하나씩, 띄어 쓴 여러 낱말이면 낱말마다 바꾼 조합(최대 64)을 함께 찾음. 검색어는 원래 말 포함 최대 24개
+function lib_q_terms($q) {
+    $out = [$q];
+    if ($q === '' || !function_exists('translateSearch')) return $out;
+    $ko = preg_match('/[ㄱ-ㅎㅏ-ㅣ가-힣]/u', $q) === 1;
+    $en = !$ko && preg_match('/^[a-zA-Z\s]+$/', $q) === 1;
+    if (!$ko && !$en) return $out;
+    $tr = $ko ? translateSearch($q) : reverseTranslateSearch($q);
+    if (!$tr) return $out;
+    if (strpos($q, ' ') === false) {
+        foreach ((array)$tr as $w) $out[] = trim((string)$w);
+    } else {
+        loadSearchTranslations();
+        $map = $ko ? ($GLOBALS['translation_cache'] ?? []) : ($GLOBALS['reverse_translation_cache'] ?? []);
+        $combos = [[]];
+        foreach (array_filter(explode(' ', $q), 'strlen') as $w) {
+            $k = $ko ? mb_strtolower($w, 'UTF-8') : strtolower($w);
+            $vals = array_values(array_unique(isset($map[$k]) ? array_merge([$k], (array)$map[$k]) : [$k]));
+            if (count($combos) * count($vals) > 64) $vals = array_slice($vals, 0, 1);
+            $nx = [];
+            foreach ($combos as $c) foreach ($vals as $v) { $c2 = $c; $c2[] = $v; $nx[] = $c2; }
+            $combos = $nx;
+        }
+        foreach ($combos as $c) $out[] = implode(' ', $c);
+    }
+    $r = [];
+    foreach ($out as $t) { $t = mc_lib_clean(mc_lib_nfc((string)$t)); if ($t !== '' && !in_array(mb_strtolower($t, 'UTF-8'), array_map(function ($x) { return mb_strtolower($x, 'UTF-8'); }, $r), true)) $r[] = $t; if (count($r) >= 24) break; }
+    return $r;
+}
+$f_qs     = lib_q_terms($f_q); // [원래 말, 짝 말…]
 // ★ (2026-11-03 01:25) 정렬을 기기(브라우저)마다 기억 — 주소에 정렬이 없으면 쿠키(mc_lib_sort = '정렬.방향')의 값으로
 if (!is_string($_GET['sort'] ?? null) || $_GET['sort'] === '') {
     $_ck = is_string($_COOKIE['mc_lib_sort'] ?? null) ? $_COOKIE['mc_lib_sort'] : '';
@@ -85,6 +118,7 @@ $page     = max(1, (int)($_GET['page'] ?? 1));
 $per_page = max(6, min(500, (int)get_app_settings('lib_per_page', 48))); // ★ (2026-11-03 01:28) 관리자 설정(기본 48)
 $lib_reading_n = max(0, min(60, (int)get_app_settings('lib_reading_count', 12))); // 읽는 중 줄(0 = 안 보임)
 $lib_recent_n = max(0, min(60, (int)get_app_settings('lib_recent_count', 12)));   // 최근 추가 줄(0 = 안 보임)
+const LIB_RECENT_POOL = 100; // ★ (2026-12-18 16:41) 최근 추가 줄 후보 — 마지막으로 추가된 100개 중에서 무작위
 $lib_rows_all = ((string)get_app_settings('lib_rows_all_pages', '0') === '1');   // ★ (2026-11-20 15:48, 펜닐 요청 — fix254) 관리자 설정 — 켜면 읽는 중·최근 추가 줄을 2쪽 이후에도(기본 끔 = 1쪽에서만)
 $filtered = ($f_author || $f_group || $f_genre || $f_tag || $f_status !== '' || $f_unread || $f_q !== '');
 
@@ -110,7 +144,7 @@ function lib_browse_cache_key(array $bidxs, ...$cond) {
             $sig[] = implode(',', $db->query('SELECT COUNT(*), MAX(rowid) FROM series_terms')->fetch(PDO::FETCH_NUM));
         }
         $deny = $db ? $db->query("SELECT bidx || '|' || root FROM temp.lib_deny2 ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN) : [];
-        return md5(json_encode([(string)($_SESSION['user_id'] ?? ''), $bidxs, $cond, $sig, md5(implode("\n", $deny)), defined('MC_LIB_PARSER') ? MC_LIB_PARSER : 0, 7])); // ★ (2026-11-02 21:13) 7: 쪽수 없는 읽기 기록을 권 쪽수로 보충 // ★ (2026-11-02 20:09) 6: 0건일 때 선택지 계산이 바뀌어 예전 저장 결과는 안 씀 // ★ (2026-11-02 16:17) 5: 같은 이름 정렬 기준을 정해 예전 저장 결과는 안 씀 // ★ (2026-11-02 10:29) 4: 칩 이름 확인 방식이 바뀌어 예전 저장 결과는 쓰지 않음
+        return md5(json_encode([(string)($_SESSION['user_id'] ?? ''), $bidxs, $cond, $sig, md5(implode("\n", $deny)), defined('MC_LIB_PARSER') ? MC_LIB_PARSER : 0, 9])); // ★ (2026-11-02 21:13) 7: 쪽수 없는 읽기 기록을 권 쪽수로 보충 · ★ (2026-12-19 11:56) 8: 검색이 파일 이름도 봄(저장해 둔 옛 검색 결과 버림) · ★ (2026-12-19 12:20) 9: 폴더 이름·자모 분리형도 // ★ (2026-11-02 20:09) 6: 0건일 때 선택지 계산이 바뀌어 예전 저장 결과는 안 씀 // ★ (2026-11-02 16:17) 5: 같은 이름 정렬 기준을 정해 예전 저장 결과는 안 씀 // ★ (2026-11-02 10:29) 4: 칩 이름 확인 방식이 바뀌어 예전 저장 결과는 쓰지 않음
     } catch (\Throwable $e) { return ''; }
 }
 function lib_browse_cache_get($key) {
@@ -222,7 +256,7 @@ if ($db) {
         echo json_encode($_out, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         exit;
     }
-    $_lc = lib_browse_cache_key($scope_bidxs, $f_author, $f_group, $f_genre, $f_tag, $f_status, $f_unread, $f_q, $f_sort_c, $lib_reading_n, $lib_recent_n); // ★ 줄 개수 설정이 바뀌면 다시 계산
+    $_lc = lib_browse_cache_key($scope_bidxs, $f_author, $f_group, $f_genre, $f_tag, $f_status, $f_unread, $f_q, implode("\n", $f_qs), $f_sort_c, $lib_reading_n, $lib_recent_n, 'rp' . LIB_RECENT_POOL); // ★ 줄 개수 설정이 바뀌면 다시 계산 · ★ (2026-12-18 16:41) 후보 100개로 바뀐 것도(예전 캐시는 12개뿐이라)
     $_lcv = lib_browse_cache_key($scope_bidxs); // ★ (2026-11-02 08:27) 작가·그룹 목록 버전(거르기 조건 빼고) — 거르기를 바꿔도 받아 둔 목록을 다시 받지 않게
     $_lcd = $_lc !== '' ? lib_browse_cache_get($_lc) : null;
     if (is_array($_lcd)) {
@@ -236,9 +270,18 @@ if ($db) {
     }
     if ($f_status !== '') { $where[] = 's.status = ?'; $args[] = $f_status; }
     if ($f_q !== '') {
-        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $f_q) . '%';
-        $where[] = "(s.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM series_terms y JOIN terms t ON t.id=y.term_id WHERE y.series_id=s.id AND t.name LIKE ? ESCAPE '\\'))";
-        $args[] = $like; $args[] = $like;
+        // ★ (2026-12-19 12:00, 펜닐 요청 '폴더 검색처럼 서재 검색도 한영 검색어 연결') 원래 말 + 짝 말(lib_q_terms) 중 하나라도 들어 있으면 — 작품 이름·작가·그룹·태그·볼 수 있는 권의 파일 이름
+        // ★ (2026-12-19 11:56, 펜닐 제보 '검색에서 영문은 되는데 한글은 안 됨') 파일 이름에서도 찾음(이 범위·볼 수 있는 권만 — $VIS)
+        // ★ (2026-12-19 12:20, 펜닐 제보 '폴더 검색은 되는데 서재 검색은 안 됨 — Gal to, 갸루랑') 폴더 검색처럼 ① 폴더 이름에서도 찾음(작품 폴더 이름에만 제목이 있고 파일은 '제01화.zip' 같은 경우)
+        //   ② 자모 분리형(NFD — 맥·NAS 에서 옮긴 파일) 이름도 — DB 에는 디스크 이름 그대로 들어 있어 조합형 검색어로는 한글이 안 맞았음 → 검색어의 분리형도 함께 찾음
+        $_tv = $f_qs;
+        if (class_exists('Normalizer')) foreach ($f_qs as $_t) { $_d = Normalizer::normalize($_t, Normalizer::FORM_D); if (is_string($_d) && $_d !== $_t && !in_array($_d, $_tv, true)) $_tv[] = $_d; }
+        $_lk = []; foreach ($_tv as $_t) $_lk[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $_t) . '%';
+        $_or = function ($col) use ($_lk) { return '(' . implode(' OR ', array_fill(0, count($_lk), $col . " LIKE ? ESCAPE '\\'")) . ')'; };
+        $where[] = '(' . $_or('s.name')
+            . ' OR EXISTS (SELECT 1 FROM series_terms y JOIN terms t ON t.id=y.term_id WHERE y.series_id=s.id AND ' . $_or('t.name') . ')'
+            . " OR EXISTS (SELECT 1 FROM volumes WHERE volumes.series_id=s.id AND volumes.bidx IN ($BIN) AND volumes.missing=0 AND (" . $_or('volumes.filename') . ' OR ' . $_or('volumes.folder') . ')' . $VIS . '))';
+        foreach ([0, 1, 2, 3] as $_n) foreach ($_lk as $_l) $args[] = $_l;
     }
     $st = $db->prepare('SELECT s.* FROM series s WHERE ' . implode(' AND ', $where));
     $st->execute($args);
@@ -296,7 +339,7 @@ if ($db) {
         $reading = array_slice($reading, 0, $lib_reading_n, true);
         $recent = $cards;
         uasort($recent, function ($a, $b) { return ($b['added'] <=> $a['added']) ?: strnatcasecmp($a['name'], $b['name']); });
-        $recent = array_slice($recent, 0, $lib_recent_n, true);
+        $recent = array_slice($recent, 0, $lib_recent_n > 0 ? max($lib_recent_n, LIB_RECENT_POOL) : 0, true); // ★ (2026-12-18 16:41) 마지막으로 추가된 100개(후보) — 보일 것은 아래에서 무작위로
     }
 
     // 정렬
@@ -365,6 +408,14 @@ if ($f_sort === 'random' && count($cards) > 1) {
 // ★ (2026-11-02 06:40) 찾아 고르기 칸의 목록 — ★ 08:27 위(권한 확인 바로 뒤)의 빠른 길로 옮김. DB 를 못 열면 빈 목록
 if (isset($_GET['lib_terms'])) { header('Content-Type: application/json; charset=utf-8'); header('Cache-Control: no-store'); echo '[]'; exit; }
 
+// ★ (2026-12-18 16:41, 펜닐 요청 "최근 추가 항목이 계속 똑같음 — 마지막으로 추가된 것(날짜와 상관없이 100개) 중에서 열 때마다 무작위로, 새로 추가되면 후보가 바뀜")
+//   후보 = 추가된 차례로 마지막 100개(위에서 만들어 캐시에 같이 둠 — 새 작품이 들어오면 캐시가 바뀌어 후보도 바뀜) → 열 때마다 그중 설정 개수만 고르게 무작위(가중치 없음)
+if (count($recent) > $lib_recent_n) {
+    $_rk = array_keys($recent);
+    try { $_rk = (new \Random\Randomizer())->shuffleArray($_rk); } catch (\Throwable $e) { shuffle($_rk); } // PHP 8.2+ 는 안전한 난수, 그 밖은 shuffle
+    $_rp = []; foreach (array_slice($_rk, 0, $lib_recent_n) as $_k) $_rp[$_k] = $recent[$_k];
+    $recent = $_rp;
+}
 $total_cards = count($cards);
 $pages = max(1, (int)ceil($total_cards / $per_page));
 if ($page > $pages) $page = $pages;
@@ -382,6 +433,7 @@ if ($db && ($page_cards || $reading || $recent)) {
     $q->execute();
     foreach ($q->fetchAll() as $v) $vl[(int)$v['series_id']][] = $v;
     $covers = []; $auth = [];
+    $_rep = []; foreach ($db->query("SELECT id, rep_vid FROM series WHERE id IN ($ids) AND rep_vid>0") as $_r) $_rep[(int)$_r['id']] = (int)$_r['rep_vid']; // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 작품 대표 권
     foreach ($vl as $sid => $list) {
         $imp = mc_lib_implicit_first($list); // ★ (2026-10-29) 상세 화면과 같은 기준(1권으로 보는 본편이면 부제가 있어도 맨 앞)
         usort($list, function ($a, $b) use ($imp) {
@@ -389,10 +441,22 @@ if ($db && ($page_cards || $reading || $recent)) {
             if ($va != $vb) return $va < $vb ? -1 : 1;
             return strnatcasecmp($a['filename'], $b['filename']);
         });
-        $covers[$sid] = mc_lib_group_dups($list, $reads)[0]; // ★ fix64 corder(관리자가 정한 사본 순서)도 같이 — 상세 화면의 대표 사본과 같은 표지
+        $_gs = mc_lib_group_dups($list, $reads);
+        $covers[$sid] = $_gs[mc_lib_rep_index($_gs, $_rep[$sid] ?? 0)]; // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 작품 대표 권을 정했으면 그 권 · ★ fix64 corder(관리자가 정한 사본 순서)도 같이 — 상세 화면의 대표 사본과 같은 표지
     }
     // ★ (2026-10-29) 카드에서 바로 누를 수 있게 작가·장르·태그를 id 와 함께
     foreach ($db->query("SELECT st.series_id, t.id, t.kind, t.name FROM series_terms st JOIN terms t ON t.id=st.term_id WHERE st.series_id IN ($ids) ORDER BY t.name") as $r) $auth[(int)$r['series_id']][$r['kind']][] = ['id' => (int)$r['id'], 'name' => $r['name']];
+    // ★ (2026-12-17 21:04, 펜닐 요청 '서재 목록은 작가·그룹·태그·언어') 히토미에서 넣은 언어 — 넣은 작품(ok)이고 언어를 빼지 않은 것만(작품 상세와 같은 규칙). 누르는 칩 아님(id 0)
+    try {
+        if ($db->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='series_hm'")->fetchColumn()) {
+            if (is_file(__DIR__ . '/library_hitomi.php')) require_once __DIR__ . '/library_hitomi.php';
+            foreach ($db->query("SELECT series_id, data, skip FROM series_hm WHERE state='ok' AND series_id IN ($ids)") as $r) {
+                if (in_array('lang', explode(',', (string)$r['skip']), true)) continue;
+                $__l = strtolower(trim((string)((json_decode((string)$r['data'], true) ?: [])['lang'] ?? '')));
+                if ($__l !== '') $auth[(int)$r['series_id']]['lang'] = [['id' => 0, 'name' => function_exists('mc_hm_lang_label') ? mc_hm_lang_label($__l) : ucfirst($__l)]];
+            }
+        }
+    } catch (\Throwable $e) {}
     foreach (['page_cards', 'reading', 'recent'] as $arr) {
         foreach ($$arr as $sid => $c) {
             ${$arr}[$sid]['cover'] = $covers[$sid] ?? ['path' => ''];
@@ -435,18 +499,25 @@ function lib_card($c, $compact = false) {
     echo '</a>';
     if ($multi_base && $scope === 'all' && isset($base_dirs[$cb])) echo '<div class="sc-base">📁 <span class="mc-noico">' . h(basename(str_replace('\\', '/', rtrim($base_dirs[$cb], '/\\')))) . '</span></div>'; // 통합 보기: 어느 폴더 작품인지
     $terms = $c['terms'] ?? [];
-    $limit = ['author' => 20, 'group' => 10, 'genre' => $compact ? 0 : 6, 'tag' => $compact ? 0 : 10];
+    // ★ (2026-12-17 21:04, 펜닐 요청 '태그는 +18 말고 다 나오게 — 눌러서 거를 수 있으니') 태그 10개 → 전부(히토미 태그는 최대 50개) · 언어(lang) 줄 더함
+    $limit = ['author' => 20, 'group' => 10, 'genre' => $compact ? 0 : 6, 'tag' => $compact ? 0 : 200, 'lang' => $compact ? 0 : 1];
     $out = '';
-    $__tk_lbl = ['author' => __('lib_author'), 'group' => __('lib_group'), 'genre' => __('lib_genre'), 'tag' => __('lib_tag')];
-    foreach (['author', 'group', 'genre', 'tag'] as $kind) { // ★ (2026-11-02 01:53) 그룹(서클)
+    $__tk_lbl = ['author' => __('lib_author'), 'group' => __('lib_group'), 'genre' => __('lib_genre'), 'tag' => __('lib_tag'), 'lang' => __('lib_hm_lang')];
+    foreach (['author', 'group', 'genre', 'tag', 'lang'] as $kind) { // ★ (2026-11-02 01:53) 그룹(서클)
         $list = $terms[$kind] ?? [];
         $shown = array_slice($list, 0, $limit[$kind]);
         $__tk0 = $out; // ★ (2026-11-13 00:15, 펜닐 요청 — fix133) 종류마다 묶음(.sc-tk) + 종류 이름(.sc-tl) — 목록 보기에서만 '작가 [칩]' 줄로, 그리드는 예전과 똑같이 한 줄로 이어짐(CSS)
         foreach ($shown as $t) {
-            $out .= '<a class="sc-t sc-t-' . $kind . '" href="browse.php?' . $kind . '=' . (int)$t['id'] . '&amp;bidx=' . $cb . ($multi_base ? '&amp;scope=' . h($scope) : '') . '">' . h($t['name']) . '</a>'; // ★ (2026-11-02 22:15) 지금 보는 범위 그대로(다른 탭·뒤로가기로 세션 범위가 바뀌어도)
+            if ($kind === 'lang') { $out .= '<span class="sc-t sc-t-lang">' . h($t['name']) . '</span>'; continue; } // ★ (2026-12-17 21:04) 언어는 거르기 없음 — 글자만
+            $out .= '<a class="sc-t sc-t-' . $kind . '" href="browse.php?' . $kind . '=' . (int)$t['id'] . '&amp;bidx=' . $cb . ($multi_base ? '&amp;scope=' . h($scope) : '') . '">' . ($kind === 'tag' ? mc_lib_tag_h($t['name']) : h($t['name'])) . '</a>'; // ★ (2026-12-18 16:04) 태그 ♀·♂ 그림 // ★ (2026-11-02 22:15) 지금 보는 범위 그대로(다른 탭·뒤로가기로 세션 범위가 바뀌어도)
         }
         if (count($list) > count($shown) && $limit[$kind] > 0) $out .= '<a class="sc-t sc-more" href="' . $href . '">+' . (count($list) - count($shown)) . '</a>';
-        if ($out !== $__tk0) $out = $__tk0 . '<span class="sc-tk"><span class="sc-tl">' . h($__tk_lbl[$kind]) . '</span>' . substr($out, strlen($__tk0)) . '</span>';
+        // ★ (2026-12-17 22:12, 펜닐 요청 '태그가 공간을 많이 먹음') 목록 보기 태그 — PC·태블릿·폰 가로 8개, 폰 세로 4개까지만 보이고 [+N](누르면 작품 상세). 칩은 모두 그려 두고 CSS 로만 숨김(돌려도 바로 바뀜)
+        if ($kind === 'tag' && !$compact) { $__nt = count($shown);
+            // ★ (2026-12-17 22:37, 펜닐 요청 '[+N] 을 누르면 상세로 감 — 거르기 칩이 더 보여야') 누르면 그 자리에서 나머지 태그를 펼침(펼친 칩도 누르면 거르기)
+            // ★ (2026-12-18 13:59, 펜닐 요청 '개수로 고정 → 해상도별로') 8개·4개 → 한 줄에 들어가는 만큼 + [+N] — 숫자·보이기는 js/mc-tagclamp.js
+            if ($__nt > 1) $out .= '<button type="button" class="sc-t sc-more sc-tmore-pc" aria-expanded="false">+</button>'; }
+        if ($out !== $__tk0) $out = $__tk0 . '<span class="sc-tk sc-tk-' . $kind . '"><span class="sc-tl">' . h($__tk_lbl[$kind]) . '</span><span class="sc-tv">' . substr($out, strlen($__tk0)) . '</span></span>'; // ★ (2026-12-17 21:04) 칩 묶음(.sc-tv) — 목록 보기에서 값 칸
     }
     if ($out !== '') echo '<div class="sc-terms">' . $out . '</div>';
     echo '<div class="sc-sub2">' . __h('lib_vol_count', $c['count']) . ($c['fin'] > 0 ? ' · ' . __h('lib_read_count', $c['fin'], $c['count']) : '') . '</div>';
@@ -613,10 +684,22 @@ if (!headers_sent()) header('Server-Timing: app;desc="browse";dur=' . round((mic
   .sc-t-tag    { background:#f1f2f4; border-color:#d3d6db; color:#444 !important; }
   .sc-more { background:transparent; border-color:transparent; color:#888 !important; }
   /* ★ (2026-11-13 00:15 fix133) 종류 묶음 — 그리드·가로 줄(.sc-row)은 묶음이 없는 것처럼(예전 그대로), 목록 보기만 '작가 [칩] [칩]' 줄 */
-  .sc-tk { display:contents; } .sc-tl { display:none; }
-  .sc-list .sc-terms { display:block; margin-top:2px; }
-  .sc-list .sc-tk { display:flex; flex-wrap:wrap; align-items:center; gap:3px 4px; margin-top:3px; }
-  .sc-list .sc-tl { display:inline; font-size:.75rem; color:#6c757d; margin-right:2px; white-space:nowrap; }
+  .sc-tk { display:contents; } .sc-tl { display:none; } .sc-tv { display:contents; }
+  .sc-grid .sc-tk-genre, .sc-grid .sc-tk-tag { display:none; }
+  /* ★ (2026-12-17 21:04, 펜닐 요청) 언어는 목록 보기에서만 · 목록 보기는 작가·그룹·태그·언어(장르는 작품 상세에서) */
+  .sc-grid .sc-tk.sc-tk-lang, .sc-row .sc-tk.sc-tk-lang, .sc-list .sc-tk.sc-tk-genre { display:none; } /* 클래스 둘 — 아래 '.sc-list .sc-tk { display:contents }' 보다 우선 */
+  .sc-t-lang { background:#eef2ff; border-color:#c5cae9; color:#3949ab !important; }
+  .sc-t-lang:hover { filter:none; } /* ★ (2026-12-17 20:20, 펜닐 요청 '그리드는 작가·그룹만') 장르·태그는 목록 보기·작품 상세에서 — 카드가 밑으로 길어졌음 */
+  /* ★ (2026-12-17 21:04, 펜닐 요청 '세로줄이 맞게') 목록 보기 = 라벨 칸 | 값 칸 격자 — 칩이 넘쳐도 첫 칩 아래에서, 라벨 길이가 달라도(영어) 모든 줄이 같은 세로줄에서 시작
+     (전: 줄마다 라벨+칩을 한 줄로 흘려 넘친 칩이 라벨 밑에서 시작·영어는 줄마다 시작점이 달랐음) */
+  .sc-list .sc-terms { display:grid; grid-template-columns:max-content minmax(0, 1fr); align-items:start; gap:3px 6px; margin-top:5px; }
+  .sc-list .sc-tk { display:contents; }
+  .sc-list .sc-tv { display:flex; flex-wrap:wrap; align-items:center; gap:3px 4px; min-width:0; }
+  /* ★ (2026-12-17 22:12, 펜닐 요청) 목록 보기 태그 [+N] · ★ (2026-12-18 13:59) 개수(8개·폰 세로 4개) → 한 줄에 들어가는 만큼(js/mc-tagclamp.js 가 보이고 숨김) */
+  .sc-tmore-pc, .sc-tmore-m { display:none; }
+  <?php echo mc_lib_tag_sx_css(); /* ★ (2026-12-18 16:04, 펜닐 제보) 태그 ♀·♂ 줄 맞춤 */ ?>
+  button.sc-more { font:inherit; font-size:.72rem; cursor:pointer; border-style:dashed; border-color:#d3d6db; } /* ★ (2026-12-17 22:37) [+N] 은 펼치기 단추(점선) */
+  .sc-list .sc-tl { display:block; font-size:.75rem; line-height:calc(.72rem * 1.4 + 4px); color:#6c757d; white-space:nowrap; } /* 줄 높이 = 칩 높이 — 라벨이 첫 칩 줄 가운데 */
   .dark-mode .sc-list .sc-tl, [data-theme="dark"] .sc-list .sc-tl { color:#adb5bd; }
   .sc-t:hover { filter:brightness(.93); }
   .sc-grid .sc-sub2, .sc-row .sc-sub2 { display:none; }
@@ -663,6 +746,9 @@ if (!headers_sent()) header('Server-Timing: app;desc="browse";dur=' . round((mic
   .dark-mode .sc-t-group, [data-theme="dark"] .sc-t-group { background:#17331f; border-color:#2f6b40; color:#9be3b0 !important; }
   .dark-mode .sc-t-genre, [data-theme="dark"] .sc-t-genre { background:#3c1f1c; border-color:#6e3a33; color:#ffb4a8 !important; }
   .dark-mode .sc-t-tag, [data-theme="dark"] .sc-t-tag { background:#26292d; border-color:#454a50; color:#ddd !important; }
+  .dark-mode .sc-t-lang, [data-theme="dark"] .sc-t-lang { background:#1f2547; border-color:#3a4380; color:#b3bcff !important; } /* ★ (2026-12-17 21:04) 언어 */
+  /* ★ (2026-12-17 23:37) 어두운 화면 — 칩이 어두운 색이라 마우스를 올려도 어둡게(.93)는 거의 차이가 없었음(밝기 차 5.0~5.3, 밝은 화면 14.8) → 밝게 + 테두리 밝게(작품 상세와 같게) */
+  .dark-mode a.sc-t:hover, [data-theme="dark"] a.sc-t:hover, .dark-mode button.sc-more:hover, [data-theme="dark"] button.sc-more:hover { filter:brightness(1.45); box-shadow:0 0 0 1px rgba(255,255,255,.5); }
   /* ★ (2026-11-19 00:43, 펜닐 요청 — fix228) 폰(세로 576px 이하 · 가로 높이 500px 이하) 위쪽 한 줄 접기 — 작품이 화면 아래쪽에서 시작하던 것(세로 ≈490px · 가로 ≈330px)
      ① ← 돌아가기(화살표만)와 서재·즐겨찾기·북마크 탭을 한 줄 · 제목 '서재' 숨김(탭에 이미 있음)
      ② 검색 · [거르기 N] · 보기 단추 한 줄 — 나머지 칸(범위·작가·그룹·장르·태그·상태·안 읽음·🔍)은 [거르기]를 누르면 펼침(N = 고른 거르기 수)
@@ -871,7 +957,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('l
     <?php foreach ($sel_terms as $kind => $nm): ?><a href="<?php echo h(lib_browse_url([$kind => ''])); ?>"><?php echo h($nm); ?> ✕</a><?php endforeach; ?>
     <?php if ($f_status !== ''): ?><a href="<?php echo h(lib_browse_url(['status' => ''])); ?>"><?php echo h($status_label[$f_status]); ?> ✕</a><?php endif; ?>
     <?php if ($f_unread): ?><a href="<?php echo h(lib_browse_url(['unread' => ''])); ?>"><?php echo __h('lib_unread_only'); ?> ✕</a><?php endif; ?>
-    <?php if ($f_q !== ''): ?><a href="<?php echo h(lib_browse_url(['q' => ''])); ?>">"<?php echo h($f_q); ?>" ✕</a><?php endif; ?>
+    <?php if ($f_q !== ''): ?><a href="<?php echo h(lib_browse_url(['q' => ''])); ?>">"<?php echo h(implode(' / ', $f_qs)); ?>" ✕</a><?php endif; // ★ (2026-12-19 12:00) 함께 찾은 짝 말도 보임(폴더 검색 '체인소 / chainsaw' 처럼) ?>
     <a href="browse.php?bidx=<?php echo (int)$bidx; ?><?php echo $multi_base ? '&amp;scope=' . h($scope) : ''; ?>" style="background:#6c757d;"><?php echo __h('lib_clear_filters'); ?></a>
   </div>
   <?php endif; ?>
@@ -890,9 +976,11 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('l
       </select>
       <span id="libAutoMsg" style="font-size:.8rem;color:#28a745;"></span>
     </span>
+    <button type="button" class="btn btn-sm btn-outline-primary" id="libHmCfgBtn" title="<?php echo __h('lib_hm_cfg_title'); ?>">📥 <?php echo __h('lib_hm_cfg_btn'); ?></button><?php // ★ (2026-12-17 11:17, 펜닐 요청) 히토미 작품 정보 설정 ?>
     <span id="libScanMsg"></span>
     <button type="button" class="lib-amore" id="libAmore" aria-expanded="false" aria-label="<?php echo __h('index_more_tools'); ?>" title="<?php echo __h('index_more_tools'); ?>">⋯</button><?php // ★ fix228 폰: 전체 다시 스캔·자동 스캔 펼치기 ?>
   </div>
+  <?php require __DIR__ . '/library_hitomi_cfg.php'; // ★ (2026-12-17 11:17) 작품 정보(히토미) 설정 창 ?>
   <?php endif; ?>
 
   <?php if ($lib_rows_show && $reading): /* ★ (2026-11-20 15:29, 펜닐 요청 — fix253) '최근 추가' 와 같이 1쪽에서만 — 예전엔 읽는 중만 모든 쪽에 보였음(원본부터, 관리자 설명은 '첫 화면 위 줄') / ★ (2026-11-20 15:48 fix254) 조건은 위 $lib_rows_show(관리자 설정으로 모든 쪽) */ ?>
@@ -954,6 +1042,13 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('l
 
 <button id="scrollTopBtn" title="<?php echo __h('ui_scroll_top'); ?>" style="display:none;">▲</button>
 
+<script src="js/mc-tagclamp.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-tagclamp.js'); ?>"></script>
+<script>
+// ★ (2026-12-18 13:59, 펜닐 요청 '태그 줄 알아서') 목록 보기 태그 — 한 줄(화면 폭에 들어가는 만큼) + [+N]. 그리드·가로 줄 보기에서는 태그 칸이 안 보여 그대로
+if (window.mcTagClamp) mcTagClamp.rule('.sc-tk-tag > .sc-tv', { item: '.sc-t-tag', btn: '.sc-tmore-pc', open: 'sc-topen', lines: function () { return 1; } });
+// ★ (2026-12-17 22:37) 서재 목록 보기 태그 [+N] — 누르면 그 카드의 태그를 그 자리에서 전부(다시 접지 않음)
+document.addEventListener('click', function (e) { var b = e.target && e.target.closest ? e.target.closest('button.sc-tmore-pc, button.sc-tmore-m') : null; if (!b) return; var v = b.parentNode; v.classList.add('sc-topen'); var bs = v.querySelectorAll('button.sc-more'); for (var i = 0; i < bs.length; i++) bs[i].setAttribute('aria-expanded', 'true'); });
+</script>
 <script>
 (function () {
   function getPref(k, d) { try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }
@@ -1207,6 +1302,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('l
 <?php if (function_exists('mc_back_origin_list_js')) echo mc_back_origin_list_js(); /* ★ (2026-11-05) 뷰어 뒤로가기가 이 화면(주소·스크롤 위치)으로 돌아오게 — function.php */ ?>
 <?php /* ★ (2026-11-12 11:16, 펜닐 요청) 표지를 목록 화면과 같게 — 잘리지 않게 + 흐린 배경(js/mc-thumb-fit.js) */ ?>
 <script src="js/mc-thumb-fit.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-thumb-fit.js'); ?>"></script>
+<script src="js/mc-thumb-retry.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-thumb-retry.js'); /* ★ (2026-12-18 16:56, 펜닐 제보) 썸네일을 못 받으면 자동으로 다시 받기 */ ?>"></script>
 <script src="js/mc-hdots.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-hdots.js'); /* ★ (2026-11-18 08:16 fix192) 읽는 중·최근 추가 가로 줄 — 스크롤 바 대신 아래 점 */ ?>" data-sel=".sc-row"></script>
 <script src="js/mc-seen.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-seen.js'); /* ★ (2026-11-14 16:45 fix158) 폴더 목록처럼 hover 청록·본 항목 회색 */ ?>" data-hold="<?php echo function_exists('get_app_settings') ? (float)max(0, (float)get_app_settings('viewed_mark_seconds', 2)) : 2; /* ★ (2026-11-14 17:32 fix159) 돌아온 항목 주황 테두리 유지 시간(관리자 '복귀 표시 유지 시간') */ ?>"></script>
 </body>

@@ -1353,6 +1353,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['mode'] ?? '') === 'config_
     // ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 (off=끔 / top=위쪽 전체 폭 / full=위아래 전체 폭) — 값이 안 왔으면 저장된 값 그대로
     $_lib_cbg_in = (string)($_POST['library_detail_cover_bg'] ?? ($settings['library']['detail_cover_bg'] ?? 'off'));
     $settings['library']['detail_cover_bg'] = in_array($_lib_cbg_in, ['off', 'top', 'full'], true) ? $_lib_cbg_in : 'off';
+    // ★ (2026-12-18 00:29, 펜닐 요청) 배경 조정 — 값이 안 왔으면 저장된 값 그대로
+    // ★ (2026-12-18 10:02, 펜닐 요청 — FileStation 처럼 2개) 밝기(그림 진하기 0~100)·흐림(0~150)
+    if (isset($_POST['library_cbg_op'])) {
+        $settings['library']['detail_cover_bg_adj'] = [
+            'op' => max(0, min(100, (int)$_POST['library_cbg_op'])),
+            'bl' => max(0, min(150, (int)($_POST['library_cbg_bl'] ?? 0))),
+            'mk' => max(0, min(100, (int)($_POST['library_cbg_mk'] ?? 0))), // ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼) 어두운 막
+        ];
+    }
     
     // ✅ 회원 설정
     $settings['registration'] = [
@@ -3702,6 +3711,58 @@ $_tl_ranges = function_exists('mc_thumb_layout_fields') ? mc_thumb_layout_fields
 <?php foreach (['off' => 'adm_lib_cbg_off', 'top' => 'adm_lib_cbg_top', 'full' => 'adm_lib_cbg_full'] as $_bv => $_bk): ?>  <option value="<?php echo $_bv; ?>"<?php echo $_lib_cbg_cur === $_bv ? ' selected' : ''; ?>><?php echo __h($_bk); ?></option>
 <?php endforeach; ?></select>
 <small class="text-muted d-block"><?php echo __h("adm_lib_cbg_help"); ?></small>
+<?php // ★ (2026-12-18 00:29, 펜닐 요청) 배경 조정 · ★ (10:02, 펜닐 요청 — FileStation 미디어 '상세 배경 조정'처럼 2개) 밝기(그림이 밝고 진하게 보이는 정도 0~100) · 흐림(0~150) + 미리 보기 + [기본값으로]
+//   기본값(소스): 밝기 30 · 흐림 0 — series.php 와 같음. 예전 저장값: 어둡게(dk) → 밝기 = 100 - 어둡게, 진하기(op) → 그대로 밝기
+$_lib_adj = is_array($_loaded_settings['library']['detail_cover_bg_adj'] ?? null) ? $_loaded_settings['library']['detail_cover_bg_adj'] : [];
+$_lib_adj_n = function ($k) use ($_lib_adj) { return isset($_lib_adj[$k]) && is_numeric($_lib_adj[$k]) ? (int)$_lib_adj[$k] : null; };
+$_lib_adj_op = $_lib_adj_n('op'); if ($_lib_adj_op === null) $_lib_adj_op = $_lib_adj_n('dk') !== null ? 100 - $_lib_adj_n('dk') : 30;
+$_lib_adj_items = [
+    'op' => ['adm_lib_cbg_br', 'adm_lib_cbg_br_d', 100, max(0, min(100, $_lib_adj_op)), 30],
+    'bl' => ['adm_lib_cbg_bl', 'adm_lib_cbg_bl_d', 150, max(0, min(150, (int)$_lib_adj_n('bl'))), 0],
+    'mk' => ['adm_lib_cbg_mk', 'adm_lib_cbg_mk_d', 100, max(0, min(100, (int)$_lib_adj_n('mk'))), 0], // ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼) 어두운 막(작품 화면 '배경 조정' 창과 같은 값)
+]; ?>
+<style>
+  #libCbgAdj { max-width:340px; margin-top:8px; }
+  #libCbgPv { position:relative; height:96px; border-radius:10px; overflow:hidden; background:#121212; margin-bottom:4px; }
+  #libCbgPv i { position:absolute; top:-20px; left:-20px; right:-20px; bottom:-20px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 120'%3E%3Cdefs%3E%3ClinearGradient id='a' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23f7b2c4'/%3E%3Cstop offset='.5' stop-color='%23f28a52'/%3E%3Cstop offset='1' stop-color='%236a3fb0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='300' height='120' fill='url(%23a)'/%3E%3Ccircle cx='150' cy='58' r='34' fill='%23fff3d6'/%3E%3Ccircle cx='139' cy='52' r='5' fill='%23333'/%3E%3Ccircle cx='161' cy='52' r='5' fill='%23333'/%3E%3Cpath d='M138 72q12 10 24 0' stroke='%23333' stroke-width='4' fill='none'/%3E%3C/svg%3E") center/cover no-repeat; }
+  #libCbgPv b { position:absolute; inset:0; pointer-events:none; } /* 어두운 막 미리 보기 */
+  #libCbgPv span { position:absolute; left:10px; top:10px; color:#fff; font-size:12px; background:rgba(0,0,0,.45); padding:1px 9px; border-radius:6px; }
+  #libCbgAdj .cbg-t { display:flex; justify-content:space-between; align-items:baseline; margin-top:10px; font-size:.9rem; }
+  #libCbgAdj .cbg-d { color:#7a8190; font-size:.75rem; word-break:keep-all; line-height:1.45; }
+  #libCbgAdj input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:999px; margin:9px 0 7px; outline:none; cursor:pointer;
+    background:linear-gradient(#2f6bf2, #2f6bf2) 0 / var(--p, 50%) 100% no-repeat, #dde1e8; }
+  #libCbgAdj input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:20px; height:20px; border-radius:50%; background:#2f6bf2; border:3px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+  #libCbgAdj input[type=range]::-moz-range-thumb { width:15px; height:15px; border-radius:50%; background:#2f6bf2; border:3px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+  #libCbgAdj input[type=range]:focus-visible { box-shadow:0 0 0 3px rgba(47,107,242,.3); }
+</style>
+<div id="libCbgAdj">
+<div id="libCbgPv"><i></i><b></b><span><?php echo __h("adm_lib_cbg_pv"); ?></span></div>
+<?php foreach ($_lib_adj_items as $_ak => $_ai): ?>
+<div class="cbg-t"><label for="libCbg_<?php echo $_ak; ?>" style="margin:0;"><?php echo __h($_ai[0]); ?></label><output><?php echo (int)$_ai[3]; ?>%</output></div>
+<input type="range" id="libCbg_<?php echo $_ak; ?>" name="library_cbg_<?php echo $_ak; ?>" min="0" max="<?php echo (int)$_ai[2]; ?>" step="5" value="<?php echo (int)$_ai[3]; ?>" data-def="<?php echo (int)$_ai[4]; ?>">
+<div class="cbg-d"><?php echo __h($_ai[1]); ?></div>
+<?php endforeach; ?>
+<button type="button" class="btn btn-outline-secondary btn-sm mt-2" id="libCbgReset"><?php echo __h("adm_lib_cbg_reset"); ?></button>
+</div>
+<script>
+(function () {
+  var box = document.getElementById('libCbgAdj'); if (!box) return;
+  var sel = document.querySelector('select[name="library_detail_cover_bg"]'), im = document.querySelector('#libCbgPv > i');
+  var ks = ['op', 'bl', 'mk'], mkb = document.querySelector('#libCbgPv > b'), r = function (k) { return document.getElementById('libCbg_' + k); };
+  function draw() {
+    ks.forEach(function (k) { var e = r(k); e.style.setProperty('--p', (e.value / e.max * 100) + '%'); e.previousElementSibling.querySelector('output').textContent = e.value + '%'; });
+    im.style.opacity = r('op').value / 100; // 상세 화면과 같게 — 표지를 이만큼 진하게(뒤 바탕 #121212)
+    im.style.filter = +r('bl').value ? 'blur(' + (r('bl').value / 5) + 'px)' : '';
+    var mk = sel && sel.value === 'full' ? r('mk').value / 100 : 0; // 어두운 막은 위아래 전체 폭에만
+    mkb.style.background = 'linear-gradient(to bottom, rgba(0,0,0,' + (.15 * mk) + '), rgba(0,0,0,' + (.8 * mk) + '))';
+    box.style.opacity = sel && sel.value === 'off' ? .45 : 1;
+  }
+  ks.forEach(function (k) { r(k).addEventListener('input', draw); });
+  if (sel) sel.addEventListener('change', draw);
+  document.getElementById('libCbgReset').addEventListener('click', function () { ks.forEach(function (k) { r(k).value = r(k).getAttribute('data-def'); }); draw(); });
+  draw();
+})();
+</script>
 </td></tr>
 
 <tr class="cfg-cat" id="cfg-cat-viewer"><td colspan="2"><?php echo __h("adm_cfg_cat_viewer"); ?></td></tr>

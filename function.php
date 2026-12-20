@@ -1744,8 +1744,8 @@ if (!function_exists('mc_list_info_script')) {
     function mc_list_info_script() {
         if (!is_file(__DIR__ . '/src/library.db') || empty($_SESSION['user_id'])) return '';
         $t = json_encode(['pages' => function_exists('__') ? __('lib_pages') : '%d', // ★ (2026-11-13 00:14 fix133) 종류 이름(작가·그룹·장르·태그) — 작품 상세 정보 표와 같은 말
-            'a' => __('lib_author'), 'g' => __('lib_group'), 'n' => __('lib_genre'), 't' => __('lib_tag')], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
-        return '<script>window.mcLiT=' . $t . ';</script><script src="js/mc-list-info.js?v=' . (int)@filemtime(__DIR__ . '/js/mc-list-info.js') . '"></script>';
+            'a' => __('lib_author'), 'g' => __('lib_group'), 'n' => __('lib_genre'), 't' => __('lib_tag'), 'lg' => __('lib_hm_lang')], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        return '<script>window.mcLiT=' . $t . ';</script><script src="js/mc-tagclamp.js?v=' . (int)@filemtime(__DIR__ . '/js/mc-tagclamp.js') . '"></script><script src="js/mc-list-info.js?v=' . (int)@filemtime(__DIR__ . '/js/mc-list-info.js') . '"></script>'; // ★ (2026-12-18 13:59) 태그 줄 수로 자르기(mc-tagclamp.js)를 먼저
     }
 }
 /**
@@ -2609,6 +2609,56 @@ function mc_folder_cover_auto($dir) {
     }
     if (function_exists('mc_thumb_log')) { clearstatcache(true, $cf); mc_thumb_log('folder_auto', ['dir' => $dir, 'from' => (string)reset($arcs), 'thumb_fit' => (is_array($__jj = @json_decode((string)@file_get_contents(get_cache_json_path($dir . '/' . reset($arcs))), true))) ? ($__jj['thumb_fit'] ?? '없음') : 'json 없음', 'cover' => is_file($cf) ? mc_thumb_wh((string)@file_get_contents($cf)) : '없음(썸네일 없음 — 목록을 열면 만들어짐)', 'ms' => (int)round((microtime(true) - $__t0) * 1000)]); }
     return true;
+}
+if (!function_exists('mc_folder_cover_follow')) {
+/**
+ * ★ (2026-12-20 12:54, 펜닐 '폴더 표지([cover].jpg)가 있으면 갱신이 안 되던 것 개선')
+ *   자동 폴더 표지(= 이름 순 첫 압축 책의 썸네일)는 처음 만든 뒤 그대로라, 이름이 더 앞인 책을 나중에 넣으면(업로드·직접 복사) 옛 첫 책 표지로 남았음
+ *   (그래서 [cover].jpg 를 지우고 새로고침해야 바뀌었음). 폴더를 열 때 확인:
+ *   - 표지가 지금 첫 책의 썸네일과 같으면 그대로(가장 흔한 경우 — 표지·첫 책 정보 파일 두 개만 읽음)
+ *   - 다르면 표지가 '다른 책의 썸네일과 똑같은지'(= 앱이 만든 자동 표지)를 봐서 자동일 때만 첫 책 썸네일로 바꿈
+ *   - 관리자가 직접 정한 표지(쪽·장면·그림을 고른 것 — 썸네일과 바이트가 다름)는 절대 안 바꿈. 그렇게 판정한 폴더는
+ *     표지·첫 책이 바뀔 때까지 다시 보지 않음(src/folder_cover_keep.json)
+ *   - 첫 책의 정보 파일(썸네일)이 아직 없으면 아무것도 안 함(목록이 만든 뒤 다음에)
+ *   돌려줌: true = 표지를 바꿈
+ */
+function mc_folder_cover_follow($dir) {
+    $dir = rtrim((string)$dir, '/\\');
+    $cf = $dir . '/[cover].jpg';
+    if ($dir === '' || !is_file($cf) || !function_exists('get_cache_json_path')) return false;
+    $arcs = [];
+    foreach ((@scandir($dir) ?: []) as $n) { if ($n !== '' && $n[0] !== '.' && preg_match('/\.(zip|cbz|rar|cbr|7z|cb7)$/i', $n)) $arcs[] = $n; }
+    if (!$arcs) return false;
+    $arcs = array_values(n_sort($arcs));
+    $first = $arcs[0];
+    $j1 = get_cache_json_path($dir . '/' . $first);
+    if (!is_file($j1)) return false;
+    clearstatcache(true, $cf);
+    $sig = (int)@filesize($cf) . '|' . (int)@filemtime($cf) . '|' . $first . '|' . (int)@filemtime($j1);
+    $mf = __DIR__ . '/src/folder_cover_keep.json';
+    $memo = is_file($mf) ? json_decode((string)@file_get_contents($mf), true) : [];
+    if (!is_array($memo)) $memo = [];
+    if (isset($memo[$dir]) && $memo[$dir] === $sig) return false; // 직접 정한 표지로 판정한 뒤 그대로
+    $thumb = function ($jp) { $j = @json_decode((string)@file_get_contents($jp), true); if (!is_array($j) || empty($j['thumbnail']) || !is_string($j['thumbnail']) || strlen($j['thumbnail']) <= 100) return ''; $d = base64_decode($j['thumbnail'], true); return is_string($d) ? $d : ''; };
+    $t1 = $thumb($j1);
+    if ($t1 === '') return false;
+    $c = (string)@file_get_contents($cf);
+    if ($c === '' || $c === $t1) { if (isset($memo[$dir])) { unset($memo[$dir]); @file_put_contents($mf, json_encode($memo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX); } return false; }
+    $auto = false;
+    for ($i = 1, $n = count($arcs); $i < $n; $i++) {
+        $jp = get_cache_json_path($dir . '/' . $arcs[$i]);
+        if (is_file($jp) && $thumb($jp) === $c) { $auto = true; break; }
+    }
+    if ($auto && @file_put_contents($cf, $t1, LOCK_EX) !== false) {
+        if (isset($memo[$dir])) { unset($memo[$dir]); @file_put_contents($mf, json_encode($memo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX); }
+        if (function_exists('mc_thumb_log')) mc_thumb_log('folder_follow', ['dir' => $dir, 'from' => $first]);
+        return true;
+    }
+    $memo[$dir] = $sig; // 직접 정한 표지 — 다시 보지 않게(오래된 것부터 3000개까지만 남김)
+    if (count($memo) > 3000) $memo = array_slice($memo, -3000, null, true);
+    @file_put_contents($mf, json_encode($memo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX);
+    return false;
+}
 }
 if (!function_exists('mc_media_cover_pick')) {
 /**

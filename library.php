@@ -14,7 +14,7 @@
  */
 
 if (!defined('MC_LIB_PARSER')) define('MC_LIB_PARSER', 15); // ★ (2026-11-06) 15: 영어 제목에 붙은 숫자('Imouto2 ｜ 여동생 2')는 다른 제목이 같은 번호일 때 권 번호로(펜닐 제보) — ★ (2026-11-05) 14: '제목: N 부제'·'제목N 부제'·'로마자 원제 한글 제목' 묶음 보강(펜닐 제보) — // ★ (2026-10-29) 파일명 인식 규칙 버전 — 규칙을 바꾸면 올릴 것(폴더 서명에 들어가 빠른 스캔도 모든 폴더를 다시 판단) / 2: 밑줄(_)을 띄어쓰기로 / 3: 'Dai X wa'·'|' 두 제목·같은 작가 같은 제목 / 4: Dai 없는 '숫자 wa' 는 뒤가 끝·구분 기호일 때만 / 5: ~부제~·전편/후편·상/하·Part·II·2nd·Zoku·번외·편집판 꼬리 단어·괄호 속 화 번호·번호 범위 / 6: 두 제목 구분 '│'(U+2502) 등 세로줄 문자·번역제 끝 by 작가·제목 끝 마침표 유지·전각 문장부호 / 7: 작가 'N/A'(모름)를 N·A 두 작가로 나누지 않음 + 다시 판단한 작품의 자동 작가 다시 계산 / 8: (2026-10-30) 이름 양끝 정리를 UTF-8 안전하게(シ·걷 등으로 끝나는 이름이 깨지던 문제) — 이미 깨져 저장된 이름을 다시 판단 / 9: ★ (2026-10-31) '제목 - 부제'·'제목 N -부제-' 근거 규칙과 폴더 다른 같은 작가 묶기(10-31 추가)를 빠른 스캔·자동 스캔에도 반영 — 8 그대로 두어 파일 목록이 안 바뀐 폴더는 다시 판단되지 않던 문제 / 10: ★ (2026-11-02 01:53) 그룹(서클) 따로('[그룹 (작가)]') · 'ㅣ'(한글 자모)를 두 제목 구분으로 · '｜ by 작가'(뒤 제목 없음) · 숫자 든 작가 이름('by Blvefo9') — 예전에 작가로 붙은 그룹은 다시 판단 때 그룹으로 옮김 / 11: ★ (2026-11-02 02:34) 'by 작가'에 숫자로 시작하는 이름('by 4why')도 작가 — 숫자뿐인 낱말·숫자+권·화만 아님, 이름 속 '화'·'권' 글자도 작가로 / 12: ★ (2026-11-02 02:40) 작가·그룹·장르·태그는 비교 키(대소문자·띄어쓰기·기호·전각 무시)로 같은 이름 하나 — 다시 판단 때 갈라진 이름이 모임 / 13: ★ (2026-11-02 11:41) 괄호 속 권·화 범위 '(1-10권)'·괄호 나눔 표시 '1巻 (上)'·총집편을 번외로·'Stand by Me' 같은 by 숙어·대소문자 다른 나눔 단어(zenpen)
-if (!defined('MC_LIB_SCHEMA')) define('MC_LIB_SCHEMA', 4); // ★ (2026-10-29) 2: volumes 에 subtitle·pages·info·probe 추가(중복 묶기·쪽수·ComicInfo.xml) / 3: dkey·root·folders(빠른 스캔·탐색 화면 속도)
+if (!defined('MC_LIB_SCHEMA')) define('MC_LIB_SCHEMA', 5); // ★ (2026-12-19 03:20) 5: series.rep_vid(작품 대표 권) · // ★ (2026-10-29) 2: volumes 에 subtitle·pages·info·probe 추가(중복 묶기·쪽수·ComicInfo.xml) / 3: dkey·root·folders(빠른 스캔·탐색 화면 속도)
 
 /** 라이브러리 대상 확장자 (이미지 압축 + 문서형 책) */
 function mc_lib_exts() {
@@ -135,6 +135,10 @@ function mc_lib_migrate(PDO $db) {
     if (!isset($cols['root']))     $db->exec("ALTER TABLE volumes ADD COLUMN root TEXT NOT NULL DEFAULT ''");       // 경로 첫 부분(권한 확인 단위)
     // ★ (2026-11-08 fix64) 스키마 4 — 같은 권 사본의 순서를 관리자가 정함(0 = 정하지 않음 → 예전처럼 자동: 읽던 사본·쪽수·크기·수정 시각)
     if (!isset($cols['corder']))   $db->exec('ALTER TABLE volumes ADD COLUMN corder INTEGER NOT NULL DEFAULT 0');
+    // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 스키마 5 — 작품 대표 권(관리자가 정한 권의 책 id, 0 = 정하지 않음 → 1권). 그 책이 작품에서 빠지면 저절로 1권
+    $scols = [];
+    foreach ($db->query('PRAGMA table_info(series)')->fetchAll() as $c) $scols[$c['name']] = true;
+    if (!isset($scols['rep_vid'])) $db->exec('ALTER TABLE series ADD COLUMN rep_vid INTEGER NOT NULL DEFAULT 0');
     $db->exec('CREATE INDEX IF NOT EXISTS ix_vol_bidx ON volumes(bidx, missing, series_id)');
     $db->exec('CREATE TABLE IF NOT EXISTS folders (
         bidx INTEGER NOT NULL DEFAULT 0,
@@ -1145,9 +1149,98 @@ function mc_lib_root_of($path) {
     return (string)explode('/', trim((string)$path, '/'))[0];
 }
 
+/** ★ (2026-12-19 02:42, 펜닐 요청 — 시안 1·2) 한 권(파일)의 제목 — 그 파일 하나로 작품을 만들 때와 같은 정리(파일 이름 → 작품 이름 부분), 못 뽑으면 확장자 뺀 파일 이름 */
+function mc_lib_file_title(array $v, $withNo = false) {
+    $fn = (string)($v['filename'] ?? '');
+    $p = mc_lib_parse_name($fn, true);
+    // ★ (2026-12-19 03:04, 펜닐 제보 '도서를 눌러도 제목이 안 바뀜 · 1권이 대표여야') $withNo: 끝 숫자까지 든 제목('Go to Kozukuri 2' — 스캔이 그 파일 하나로 작품을 만들 때 쓰는 이름). 종전엔 숫자를 뺀 이름만 봐서
+    //   'Go to Kozukuri'·'Go to Kozukuri 2' 가 같은 제목으로 보여 제목이 안 바뀌고, '…2' 로 지어진 작품 이름도 책 이름으로 못 알아봐 1권으로 안 바뀌었음(재현)
+    if ($withNo && trim((string)($p['tail_title'] ?? '')) !== '') return trim((string)$p['tail_title']);
+    $t = trim((string)($p['series'] ?? ''));
+    return $t !== '' ? $t : preg_replace('/\.[A-Za-z0-9]{1,5}$/', '', $fn);
+}
+
+/** ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 묶은 권 목록(mc_lib_group_dups 결과)에서 작품 대표 권의 차례 — 대표로 정한 책(rep_vid)이 든 권, 없으면 0(1권) */
+function mc_lib_rep_index(array $groups, $repVid) {
+    $repVid = (int)$repVid;
+    if ($repVid > 0) foreach ($groups as $i => $g) foreach (($g['_copies'] ?? [$g]) as $c) if ((int)($c['id'] ?? 0) === $repVid) return (int)$i;
+    return 0;
+}
+
+/** ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 작품 표지로 쓸 책 — 서재 카드와 같은 순서(1권 묶음의 대표 사본), 작품 대표 권을 정했으면 그 권. $ok(책) 이 false 면 다음 사본·다음 권 */
+function mc_lib_series_cover_vol(array $list, $repVid = 0, array $reads = [], $ok = null) {
+    if (!$list) return null;
+    $imp = mc_lib_implicit_first($list);
+    usort($list, function ($a, $b) use ($imp) { $va = mc_lib_vol_sort_no($a, $imp); $vb = mc_lib_vol_sort_no($b, $imp); if ($va != $vb) return $va < $vb ? -1 : 1; return strnatcasecmp($a['filename'], $b['filename']); });
+    $gs = mc_lib_group_dups($list, $reads);
+    $ri = mc_lib_rep_index($gs, $repVid);
+    if ($ri > 0) { $g = $gs[$ri]; unset($gs[$ri]); array_unshift($gs, $g); }
+    foreach ($gs as $g) foreach ($g['_copies'] as $c) if (!$ok || $ok($c)) return $c;
+    return null;
+}
+
+/** ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 같은 작가(작가 없으면 그룹)의 다른 작품 — 볼 수 있는 것 전체 개수 + $off 부터 $lim 개(무작위 순서 — $seed 가 같으면 같은 순서라 [더 보기]가 겹치지 않음)
+ *  권한은 서재(browse.php)처럼 경로 첫 부분(root)마다 한 번만 확인. 표지 = 서재 카드와 같은 책(작품 대표 권·1권 대표 사본) */
+function mc_lib_same_works(PDO $db, $sid, array $tids, $seed, $off, $lim) {
+    $tids = array_values(array_unique(array_filter(array_map('intval', $tids))));
+    if (!$tids) return ['total' => 0, 'items' => []];
+    $ph = implode(',', array_fill(0, count($tids), '?'));
+    $q = $db->prepare("SELECT v.series_id, v.bidx, v.root, MIN(v.path) AS p FROM volumes v WHERE v.missing=0 AND v.series_id IN (SELECT DISTINCT series_id FROM series_terms WHERE term_id IN ($ph) AND series_id<>?) GROUP BY v.series_id, v.bidx, v.root");
+    $q->execute(array_merge($tids, [(int)$sid]));
+    $acc = []; $vis = [];
+    foreach ($q->fetchAll() as $r) {
+        $k = (int)$r['bidx'] . '|' . $r['root'];
+        if (!isset($acc[$k])) $acc[$k] = mc_lib_can_access((int)$r['bidx'], $r['p']);
+        if ($acc[$k]) $vis[(int)$r['series_id']] = true;
+    }
+    $ids = array_keys($vis);
+    $seed = max(1, (int)$seed % 2147483629);
+    $hk = []; foreach ($ids as $id) $hk[$id] = crc32($seed . ':' . $id); // 섞은 차례(seed 가 같으면 같은 차례 — 곱셈 나머지는 번호가 일정한 간격으로 늘어서 무작위로 안 보였음)
+    usort($ids, function ($a, $b) use ($hk) { return $hk[$a] === $hk[$b] ? $a - $b : ($hk[$a] < $hk[$b] ? -1 : 1); });
+    $page = array_slice($ids, max(0, (int)$off), max(1, (int)$lim));
+    $items = [];
+    if ($page) {
+        $in = implode(',', array_map('intval', $page));
+        $vl = [];
+        foreach ($db->query("SELECT id, series_id, bidx, path, root, filename, vol_no, vol_label, subtitle, pages, size, mtime, corder FROM volumes WHERE missing=0 AND series_id IN ($in)")->fetchAll() as $v) $vl[(int)$v['series_id']][] = $v;
+        $sr = [];
+        foreach ($db->query("SELECT id, name, rep_vid FROM series WHERE id IN ($in)")->fetchAll() as $s) $sr[(int)$s['id']] = $s;
+        $ok = function ($c) use ($acc) { return !empty($acc[(int)$c['bidx'] . '|' . $c['root']]); };
+        foreach ($page as $id) {
+            if (empty($sr[$id]) || empty($vl[$id])) continue;
+            $c = mc_lib_series_cover_vol($vl[$id], (int)$sr[$id]['rep_vid'], [], $ok);
+            if (!$c) continue;
+            $items[] = ['id' => (int)$id, 'name' => (string)$sr[$id]['name'], 'bidx' => (int)$c['bidx'], 'path' => $c['path']];
+        }
+    }
+    return ['total' => count($ids), 'items' => $items];
+}
+
+/** ★ (2026-12-19 02:42, 펜닐 요청 — 시안 2) 작품 이름 = 1권(대표 사본) 이름 — 이름이 그 작품의 어느 책 이름과 같을 때만(손으로 지은 다른 이름은 그대로).
+ *  표시 이름만 바꿈(이름 키는 그대로 — 스캔이 새 파일을 붙이는 기준·다른 작품과 합쳐지는 일 없음). 바꿨으면 true */
+function mc_lib_follow_first_name(PDO $db, $sid) {
+    $st = $db->prepare('SELECT name, rep_vid FROM series WHERE id=?'); $st->execute([(int)$sid]); $__row = $st->fetch(); $st->closeCursor();
+    if (!$__row) return false;
+    $cur = (string)$__row['name'];
+    $st = $db->prepare('SELECT id, bidx, path, filename, vol_no, vol_label, subtitle, pages, size, mtime, corder FROM volumes WHERE series_id=? AND missing=0');
+    $st->execute([(int)$sid]); $list = $st->fetchAll(); $st->closeCursor();
+    if (count($list) < 2) return false; // 책이 하나면 바꿀 것 없음
+    $curKey = mc_lib_name_key((string)$cur); $auto = false;
+    foreach ($list as $v) if (mc_lib_name_key(mc_lib_file_title($v)) === $curKey || mc_lib_name_key(mc_lib_file_title($v, true)) === $curKey) { $auto = true; break; } // ★ (2026-12-19 03:04, 펜닐 제보 '도서를 눌러도 제목이 안 바뀜 · 1권이 대표여야') 끝 숫자까지 든 이름도
+    if (!$auto) return false;
+    $first = mc_lib_series_cover_vol($list, (int)$__row['rep_vid']); // 서재 카드 표지와 같은 순서(browse.php) — ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 작품 대표 권을 정했으면 그 권
+    if (!$first) return false;
+    $nm = mc_lib_clean(mc_lib_nfc(mc_lib_file_title($first, (int)$__row['rep_vid'] > 0 && (int)$first['id'] === (int)$__row['rep_vid'] ? true : false))); // ★ (2026-12-19 03:20) 작품 대표 권을 정했으면 그 권 이름(끝 숫자까지 — 'Go to Kozukuri 2'), 아니면 1권 이름
+    if ($nm === '' || mc_lib_name_key($nm) === $curKey) return false;
+    if (mb_strlen($nm, 'UTF-8') > 200) $nm = mb_substr($nm, 0, 200, 'UTF-8');
+    $db->prepare('UPDATE series SET name=?, updated_at=? WHERE id=?')->execute([$nm, time(), (int)$sid]);
+    return true;
+}
+
 /** 정렬용 권 번호: 번호 없는 본편(부제 없음, 또는 1권으로 보는 본편)은 0, 그 밖의 번호 없는 권은 맨 뒤 */
 function mc_lib_vol_sort_no(array $v, $implicitOne = false) {
     if ($v['vol_no'] !== null) return (float)$v['vol_no'];
+    if (trim((string)($v['vol_label'] ?? '')) !== '') return (float)PHP_INT_MAX; // ★ (2026-12-19 13:00, 펜닐 요청 '권수를 기타로 선택') 번호 없이 이름만 정한 권('기타'·직접 쓴 '외전')은 맨 뒤 — 전에는 맨 앞(1권 자리)으로 갔음. 파일 이름 분석은 이런 권을 만들지 않음(손으로 정한 것만)
     if (mc_lib_is_extra_sub($v['subtitle'] ?? '')) return (float)PHP_INT_MAX; // 번외·외전은 맨 뒤
     // 부제 없는 본편은 맨 앞(1권 자리) / ★ (2026-10-29) 부제가 있어도 1권으로 보는 본편(mc_lib_implicit_first)이면 맨 앞, 아니면 이전처럼 맨 뒤
     return (trim((string)($v['subtitle'] ?? '')) === '' || $implicitOne) ? 0.0 : (float)PHP_INT_MAX;
@@ -1164,6 +1257,10 @@ function mc_lib_dup_key(array $v) {
         $r = (preg_match('/(\d{1,4})\s*-\s*(\d{1,4})/u', (string)($v['vol_label'] ?? ''), $rm) && (int)$rm[2] > (int)$rm[1] && (float)$rm[1] == (float)$v['vol_no']) ? 'r' . (int)$rm[2] : '';
         return 'v' . rtrim(rtrim(number_format((float)$v['vol_no'], 2, '.', ''), '0'), '.') . '|' . $x . $r;
     }
+    // ★ (2026-12-19 13:00, 펜닐 요청 '권수를 기타로 선택') 번호 없이 이름만 정한 권('기타')은 책마다 따로 — 같은 '기타'끼리 한 권의 사본으로 묶이지 않게(파일 이름으로 구분). 손으로 정한 권만 해당
+    $lb = trim((string)($v['vol_label'] ?? ''));
+    if ($lb !== '' && strncmp((string)($v['dkey'] ?? ''), 'L|', 2) === 0) return (string)$v['dkey']; // ★ (2026-12-19 13:17, 펜닐 요청 '기타 권도 중복으로') 기타의 중복으로 넣은 책은 그 기타의 키를 저장해 둠(set_volume join) — 저장된 키 그대로
+    if ($lb !== '') { $fn = (string)($v['filename'] ?? ''); if ($fn === '') $fn = basename(str_replace('\\', '/', (string)($v['path'] ?? ''))); return 'L|' . mc_lib_name_key($lb) . '|' . mc_lib_name_key($fn); }
     return 'n|' . mc_lib_name_key((string)($v['subtitle'] ?? ''));
 }
 
@@ -1563,7 +1660,7 @@ function mc_lib_index_folder_inner($bidx, $relFolder, $probe_sec = null, $force 
             if ($row) {
                 if ((int)$row['manual'] === 1) {
                     $sid = (int)$row['series_id'];
-                    $mdk = mc_lib_dup_key(['vol_no' => $row['vol_no'], 'vol_label' => $row['vol_label'], 'subtitle' => $row['subtitle']]); // 묶음 키 규칙이 바뀌어도 맞게
+                    $mdk = mc_lib_dup_key(['vol_no' => $row['vol_no'], 'vol_label' => $row['vol_label'], 'subtitle' => $row['subtitle'], 'path' => $rel, 'dkey' => $row['dkey']]); // 묶음 키 규칙이 바뀌어도 맞게 · ★ (2026-12-19 13:00, 펜닐 요청 '권수를 기타로 선택') 이름만 정한 권은 파일로 구분
                     if (!((int)$row['missing'] === 0 && (int)$row['size'] === $size && (int)$row['mtime'] === $mtime && (int)$row['pages'] === (int)$mt['pages'] && (string)$row['info'] === (string)$mt['info'] && (string)$row['probe'] === (string)$mt['probe'] && (string)$row['dkey'] === $mdk)) {
                         $updSeen->execute([$size, $mtime, $now, $mt['pages'], $mt['info'], $mt['probe'], $mdk, (int)$row['id']]);
                     }
@@ -2098,15 +2195,117 @@ function mc_lib_scan_request_stop($bidx) {
     return true;
 }
 
+/**
+ * ★ (2026-12-18 08:31, 펜닐 요청 "수동은 수동이고 자동으로 다 되었으면" — 방식: '서버가 지켜보며 기다림')
+ * 지킴이 — 아무도 화면을 열지 않아도 서버가 10분마다(★ 2026-12-18 09:10 펜닐 요청 5분 → 10분) 깨어 ① 자동 스캔(새 작품 찾기) ② 히토미 정보(새 작품·실패 다시) ③ 일반 책·소설 정보를 함
+ *   - 전에는 로그인한 사람이 화면을 열어야만 시작했음(서버에 혼자 깨는 시계가 없음)
+ *   - 화면을 열 때(mc_lib_auto_tick_script → library_auto.php) 지킴이가 없으면 그 요청이 응답을 먼저 보내고 지킴이가 됨(동시에 하나만)
+ *   - 설치 없음(작업 스케줄러 등 필요 없음). Apache 가 다시 시작되면 끊기고, 다음에 누가 화면을 열면 다시 시작
+ *   - 자동이 모두 꺼져 있으면(자동 스캔·히토미 새 작품 자동·책 자동) 끝냄
+ * meta auto_watch = "토큰16|마지막 신호", auto_watch_b = 지켜볼 서재 번호들(JSON)
+ */
+function mc_lib_watch_gap() {
+    $t = getenv('MC_LIB_WATCH_TEST'); // 시험 서버용(운영에는 없음 — 서버 환경 변수로만)
+    return is_string($t) && preg_match('/^\d{1,3}$/', $t) && (int)$t >= 5 ? (int)$t : 600; // ★ (2026-12-18 09:10, 펜닐 요청) 5분 → 10분
+}
+function mc_lib_watch_live(PDO $db) {
+    return time() - (int)substr(mc_lib_meta_get($db, 'auto_watch', ''), 17) < min(mc_lib_watch_gap() * 2, 600); // 신호는 30초마다 — 10분 끊기면 끊긴 것(간격을 10분으로 늘려도 이어받기는 그대로 10분)
+}
+function mc_lib_watch_bidx(PDO $db, $add = null) {
+    $b = json_decode(mc_lib_meta_get($db, 'auto_watch_b', ''), true);
+    $b = is_array($b) ? array_values(array_unique(array_map('intval', $b))) : [];
+    if ($add !== null && !in_array((int)$add, $b, true)) { $b[] = (int)$add; mc_lib_meta_set($db, 'auto_watch_b', json_encode($b)); }
+    return $b;
+}
+/** 자동 중 하나라도 켜져 있으면 지킴이가 필요 */
+function mc_lib_watch_want(PDO $db) {
+    try {
+        if (mc_lib_auto_cfg($db)['on']) return true;
+        require_once __DIR__ . '/library_hitomi.php';
+        $h = mc_hm_cfg($db); if ($h['on'] && $h['auto']) return true;
+        require_once __DIR__ . '/library_book.php';
+        $k = mc_bk_cfg($db); if (mc_bk_on($k) && $k['auto']) return true;
+    } catch (\Throwable $e) { error_log('[library_watch] want: ' . $e->getMessage()); }
+    return false;
+}
+/** 지킴이 돌기 — 응답을 먼저 보낸(mc_lib_detach_json) 요청에서만 부름. 다른 지킴이가 살아 있으면 바로 끝 */
+function mc_lib_watch() {
+    $db = mc_lib_db();
+    if (!$db) return;
+    $gap = mc_lib_watch_gap();
+    $tok = bin2hex(random_bytes(8));
+    $now = time();
+    $st = $db->prepare("INSERT INTO meta(k, v) VALUES('auto_watch', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(substr(meta.v, 18) AS INTEGER) < ?");
+    $st->execute([$tok . '|' . $now, $now - min($gap * 2, 600)]);
+    if (mc_lib_meta_get($db, 'auto_watch', '') !== $tok . '|' . $now) return; // 다른 지킴이가 있음
+    $mine = function () use ($db, $tok) { return strpos(mc_lib_meta_get($db, 'auto_watch', ''), $tok . '|') === 0; };
+    $beat = function () use ($db, $tok) { mc_lib_meta_set($db, 'auto_watch', $tok . '|' . time()); };
+    // ★ (2026-12-18 09:51 재점검 — 지킴이가 도는 중 관리자가 서재 폴더를 빈 폴더로 바꿨는데 지킴이는 옛 폴더를 스캔(27개 봄, 재현))
+    //   설정(app_settings.json·config.php)과 소스는 요청이 시작될 때 한 번 읽으므로, 바뀌면 이 지킴이는 끝내고 다음 화면 열기에서 새 설정·새 소스로 다시 시작
+    $sigf = function () { clearstatcache(); $s = ''; foreach (['src/app_settings.json', 'config.php', 'library.php', 'library_auto.php', 'library_hitomi.php', 'library_book.php'] as $f) { $p = __DIR__ . '/' . $f; $s .= @filemtime($p) . ':' . @filesize($p) . '|'; } return $s; };
+    $sig0 = $sigf();
+    try {
+        require_once __DIR__ . '/library_hitomi.php';
+        require_once __DIR__ . '/library_book.php';
+        while (true) {
+            @set_time_limit(120);
+            if (!$mine()) break; // 오래 걸린 일(스캔·끝까지 받기) 사이 다른 지킴이가 이어받음
+            if ($sigf() !== $sig0) break; // 설정·소스가 바뀜
+            if (!mc_lib_watch_want($db)) break;
+            $beat();
+            mc_lib_meta_set($db, 'auto_watch_chk', (string)time()); // ★ (2026-12-19 01:46, 펜닐 요청) 마지막으로 확인한 때(작품 정보 가져오기 창 자동 줄에 보임)
+            $did = false; $wait = $gap;
+            // ① 자동 스캔(서재마다)
+            foreach (mc_lib_watch_bidx($db) as $bidx) {
+                if (!mc_lib_base($bidx)) continue;
+                try { $d = mc_lib_auto_due($bidx); } catch (\Throwable $e) { continue; }
+                if ($d['run'] !== '') { mc_lib_scan_run($bidx, $d['run'], 'auto'); $did = true; $beat(); }
+                elseif ($d['next'] > 0) $wait = min($wait, (int)$d['next'] + 1);
+            }
+            // ② 히토미(library_auto.php 와 같은 방식 — 새 작품 자동이 켜져 있고 [멈춤]이 아니면 끝까지 받기)
+            try {
+                if (mc_hm_due($db)) {
+                    $b = mc_hm_bulk_get($db);
+                    if (!$b['on'] && !$b['stop'] && mc_hm_cfg($db)['auto']) { mc_hm_bulk_on($db, true); $b['on'] = true; }
+                    if ($b['on']) mc_hm_bulk_run($db); else mc_hm_auto_step($db);
+                    $did = true; $beat();
+                }
+            } catch (\Throwable $e) { error_log('[library_watch] hm: ' . $e->getMessage()); }
+            // ③ 일반 책·소설
+            try { if (mc_bk_due($db)) { mc_bk_auto_step($db); $did = true; $beat(); } } catch (\Throwable $e) { error_log('[library_watch] bk: ' . $e->getMessage()); }
+            if ($did) $wait = 10; // 한 일이 있으면 곧 다시(남은 게 있을 수 있음)
+            // 쉬기 — 30초마다 신호(살아 있음)·이어받혔는지 확인
+            for ($t = 0; $t < $wait; $t += 30) {
+                @set_time_limit(120);
+                if (!$mine() || $sigf() !== $sig0) break 2;
+                $beat();
+                sleep(min(30, $wait - $t));
+            }
+        }
+    } catch (\Throwable $e) {
+        error_log('[library_watch] ' . $e->getMessage());
+    } finally {
+        try { $db->prepare("UPDATE meta SET v='' WHERE k='auto_watch' AND v LIKE ?")->execute([$tok . '|%']); } catch (\Throwable $e) {}
+    }
+}
+
 /** 로그인한 화면에서 넣는 자동 스캔 확인 스크립트(필요할 때만 요청 1번) — 라이브러리 DB 가 없으면 아무것도 안 함 */
 function mc_lib_auto_tick_script($bidx) {
     if (empty($_SESSION['user_id']) || !mc_lib_available() || !mc_lib_db_exists() || !mc_lib_base($bidx)) return;
     try { $d = mc_lib_auto_due($bidx); } catch (\Throwable $e) { return; }
-    if ($d['run'] === '' && $d['next'] <= 0) return;
-    $delay = $d['run'] !== '' ? 300 : min(120, (int)$d['next']) * 1000; // 바로 필요하면 화면이 뜬 뒤 0.3초
-    echo '<script>(function(){var B=' . (int)$bidx . ',n=0;function t(){if(++n>6)return;var f=new FormData();f.append("bidx",B);'
+    // ★ (2026-12-17 11:17) 스캔할 일이 없어도 히토미 작품 정보 자동 가져오기가 할 일이 있으면 2초 뒤 한 번(library_auto.php 가 서버에서 판단)
+    $hm = false;
+    if ($d['run'] === '' && $d['next'] <= 0) {
+        try { require_once __DIR__ . '/library_hitomi.php'; $hm = mc_hm_due(mc_lib_db()); } catch (\Throwable $e) {}
+        if (!$hm) { try { require_once __DIR__ . '/library_book.php'; $hm = mc_bk_due(mc_lib_db()); } catch (\Throwable $e) {} } // ★ (2026-12-17 13:18) 일반 책·소설 정보도
+        if (!$hm) { try { $w = mc_lib_db(); $hm = !mc_lib_watch_live($w) && mc_lib_watch_want($w); } catch (\Throwable $e) {} } // ★ (2026-12-18 08:31) 지킴이가 없으면 깨우러 한 번
+        if (!$hm) return;
+    }
+    $delay = $hm ? 2000 : ($d['run'] !== '' ? 300 : min(120, (int)$d['next']) * 1000); // 바로 필요하면 화면이 뜬 뒤 0.3초
+    // ★ (2026-12-17 17:23) 기본은 6번까지, 서버가 일을 하고 '다시 확인'을 주면(run 있음) 한 번씩 늘려 최대 120번(히토미·책 정보가 화면을 열어 둔 동안 끝까지 이어지게)
+    echo '<script>(function(){var B=' . (int)$bidx . ',n=0,L=6;function t(){if(++n>L)return;var f=new FormData();f.append("bidx",B);'
        . 'try{fetch("library_auto.php",{method:"POST",body:f,credentials:"same-origin",keepalive:true}).then(function(r){return r.json();})'
-       . '.then(function(j){if(j&&j.next>0&&j.next<=120)setTimeout(t,j.next*1000);}).catch(function(){});}catch(e){}}setTimeout(t,' . (int)$delay . ');})();</script>' . "\n";
+       . '.then(function(j){if(j&&j.next>0&&j.next<=120){if(j.run)L=Math.min(120,Math.max(L,n+1));setTimeout(t,j.next*1000);}}).catch(function(){});}catch(e){}}setTimeout(t,' . (int)$delay . ');})();</script>' . "\n";
 }
 
 // ============================================================
@@ -2353,6 +2552,7 @@ function mc_lib_find_volumes(PDO $db, $bidx, $sid, $q, $limit = 80) {
         if (!mc_lib_can_access((int)$r['bidx'], $r['path'])) continue;
         $vol = $r['vol_label'] !== '' ? (string)$r['vol_label'] : ($r['vol_no'] === null ? '' : rtrim(rtrim(number_format((float)$r['vol_no'], 2, '.', ''), '0'), '.'));
         $out[] = ['id' => (int)$r['id'], 'filename' => (string)$r['filename'], 'folder' => (string)$r['folder'], 'series' => (string)$r['sname'], 'sid' => (int)$r['series_id'], 'vol' => $vol,
+                  'th' => mc_lib_thumb_url((int)$r['bidx'], (string)$r['path']), // ★ (2026-12-19 11:35, 펜닐 요청 '썸네일이 있으면 파악하기 편하니깐') 편집 창 책 추가 썸네일
                   'vno' => $r['vol_no'] === null ? null : (float)$r['vol_no'], 'vlabel' => (string)$r['vol_label'], // ★ fix60 편집 창이 권 번호대로 넣을 때 쓰는 숫자 번호·표시 이름
                   'x' => mc_lib_is_extra_sub($r['subtitle'] ?? '') ? 1 : 0, 'sub' => (string)($r['subtitle'] ?? '')]; // ★ fix68 번외·외전 부제(같은 번호여도 서버가 따로 묶음 — 편집 창도 같게)
         if (count($out) >= $limit) break;
@@ -2494,6 +2694,23 @@ function mc_lib_is_admin() {
  *   서재 DB 에 들어 있는 권만(아직 훑지 않은 파일은 빠짐 — 정보 줄 없이 예전 모양). 읽기만 함. 권한 확인은 부르는 쪽(library_info.php)
  *   한 번에 300개까지, 이름은 종류마다 앞에서부터(작가·그룹 합쳐 4개, 태그 5개)
  */
+/**
+ * ★ (2026-12-18 16:04, 펜닐 제보 — 태그 끝 ♀·♂ 기호가 글자와 줄이 안 맞음(아이폰: 글꼴마다 기호 높이·크기가 달라 아래로 처짐))
+ * 태그 이름(HTML 로 바꾼 것) 끝의 " ♀"·" ♂" 를 글꼴과 상관없는 같은 그림(.mc-sx — CSS 마스크)으로 — 글자 높이 가운데에 맞춤
+ * 이름 자체(DB·주소·제목 속성)는 그대로, 화면에 보이는 칩만
+ */
+function mc_lib_tag_h($name) {
+    $s = htmlspecialchars((string)$name, ENT_QUOTES, 'UTF-8');
+    return preg_replace_callback('/\s*([♀♂])$/u', function ($m) { return '<span class="mc-sx mc-sx-' . ($m[1] === '♀' ? 'f' : 'm') . '" role="img" aria-label="' . $m[1] . '"></span>'; }, $s);
+}
+/** .mc-sx 그림 CSS — 상세(series.php)·서재(browse.php)에서 씀, 폴더 목록·북마크·즐겨찾기는 js/mc-list-info.js 가 같은 것을 넣음 */
+function mc_lib_tag_sx_css() {
+    return '.mc-sx{display:inline-block;width:.8em;height:.8em;margin-left:.22em;vertical-align:-.06em;background-color:currentColor;opacity:.75;'
+        . '-webkit-mask:var(--mc-sx) center/contain no-repeat;mask:var(--mc-sx) center/contain no-repeat}'
+        . '.mc-sx-f{--mc-sx:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%271.9%27 stroke-linecap=%27round%27%3E%3Ccircle cx=%278%27 cy=%275.6%27 r=%274.1%27/%3E%3Cpath d=%27M8 9.7V15.2M5.3 12.6h5.4%27/%3E%3C/svg%3E")}'
+        . '.mc-sx-m{--mc-sx:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%271.9%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Ccircle cx=%276.3%27 cy=%279.7%27 r=%274.1%27/%3E%3Cpath d=%27M9.3 6.7L14.5 1.5M10.2 1.5h4.3v4.3%27/%3E%3C/svg%3E")}';
+}
+
 function mc_lib_list_info(PDO $db, array $items) {
     $byB = [];
     foreach (array_slice($items, 0, 300) as $it) {
@@ -2513,10 +2730,20 @@ function mc_lib_list_info(PDO $db, array $items) {
     }
     $sids = [];
     foreach ($vols as $r) if ((int)$r['series_id'] > 0) $sids[(int)$r['series_id']] = true;
-    $terms = [];
+    $terms = []; $termIds = [];
     if ($sids) {
-        $q = $db->query('SELECT st.series_id, t.kind, t.name FROM series_terms st JOIN terms t ON t.id=st.term_id WHERE st.series_id IN (' . implode(',', array_keys($sids)) . ') ORDER BY t.kind, t.name');
-        foreach ($q->fetchAll() as $r) $terms[(int)$r['series_id']][$r['kind']][] = (string)$r['name'];
+        $q = $db->query('SELECT st.series_id, t.id, t.kind, t.name FROM series_terms st JOIN terms t ON t.id=st.term_id WHERE st.series_id IN (' . implode(',', array_keys($sids)) . ') ORDER BY t.kind, t.name');
+        foreach ($q->fetchAll() as $r) { $terms[(int)$r['series_id']][$r['kind']][] = (string)$r['name']; $termIds[(int)$r['series_id']][$r['kind']][] = (int)$r['id']; } // ★ (2026-12-17 22:56) 번호도 — 목록 보기 칩을 누르면 서재에서 거르기
+    }
+    // ★ (2026-12-17 20:35, 펜닐 요청 '목록에 작가·그룹·태그·언어') 히토미에서 가져온 언어 — 넣은 작품(ok)이고 언어를 빼지 않은 것만(작품 상세와 같은 규칙). 표가 없으면 건너뜀
+    $langs = [];
+    if ($sids && $db->query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='series_hm'")->fetchColumn()) {
+        foreach ($db->query("SELECT series_id, data, skip FROM series_hm WHERE state='ok' AND series_id IN (" . implode(',', array_keys($sids)) . ')')->fetchAll() as $r) {
+            if (in_array('lang', explode(',', (string)$r['skip']), true)) continue;
+            $l = strtolower(trim((string)((json_decode((string)$r['data'], true) ?: [])['lang'] ?? '')));
+            if ($l === '') continue;
+            $langs[(int)$r['series_id']] = function_exists('mc_hm_lang_label') ? mc_hm_lang_label($l) : ucfirst($l);
+        }
     }
     $out = [];
     foreach ($vols as $k => $r) {
@@ -2525,10 +2752,13 @@ function mc_lib_list_info(PDO $db, array $items) {
         $a = array_slice($t['author'] ?? [], 0, 4);
         $g = array_slice($t['group'] ?? [], 0, 3);
         $n = array_slice($t['genre'] ?? [], 0, 4);
-        $tags = array_slice($t['tag'] ?? [], 0, 6);
+        $tags = array_slice($t['tag'] ?? [], 0, 200); // ★ (2026-12-17 21:04, 펜닐 요청 '태그는 다 나오게') 6 → 전부(히토미 태그는 최대 50개)
         $pages = (int)$r['pages'];
-        if (!$a && !$g && !$n && !$tags && $pages <= 0) continue;
-        $out[$k] = ['a' => $a, 'g' => $g, 'n' => $n, 't' => $tags, 'pages' => $pages];
+        $lg = isset($langs[(int)$r['series_id']]) ? [$langs[(int)$r['series_id']]] : [];
+        if (!$a && !$g && !$n && !$tags && !$lg && $pages <= 0) continue;
+        $ti = $termIds[(int)$r['series_id']] ?? [];
+        $out[$k] = ['a' => $a, 'g' => $g, 'n' => $n, 't' => $tags, 'lg' => $lg, 'pages' => $pages, 'b' => (int)$r['bidx'],
+                    'ai' => array_slice($ti['author'] ?? [], 0, 4), 'gi' => array_slice($ti['group'] ?? [], 0, 3), 'ti' => array_slice($ti['tag'] ?? [], 0, 200)]; // ★ (2026-12-17 22:56) a·g·t 와 같은 차례의 번호
     }
     return $out;
 }

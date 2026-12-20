@@ -248,7 +248,7 @@
 
 .dark-mode .bg-white,
 [data-theme="dark"] .bg-white {
-    background-color: #1e1e1e !important;
+    background-color: #121212 !important; /* ★ (2026-12-17 23:47, 펜닐 요청) #1e1e1e → #121212 */
 }
 
 /* 다크모드 - 테두리 */

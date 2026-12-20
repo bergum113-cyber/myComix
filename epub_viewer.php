@@ -924,6 +924,8 @@ render_viewer_i18n([
     let currentTheme = '<?php echo $theme; ?>';
     let currentFontSize = <?php echo (int)$fontSize; ?>;
     let savedProgressData = null;  // ✅ 서버에서 로드한 진행률 저장
+    let mcReadAnchor = null; // ★ (2026-12-17 07:40) 읽던 자리(CFI) — 아래 mcKeepCfi
+    let mcAnchorAct = -1, mcActAt = 0; // ★ (2026-12-17 07:40) 마지막으로 본 사람 이동 번호(guardActId)·그 시각
     // ★ (2026-11-15 16:15 fix169) 이어 보기 설정·묻는 창 글자
     let RESUME_ON = <?php echo (is_string($_COOKIE['epub_resume'] ?? null) ? $_COOKIE['epub_resume'] : '1') === '0' ? 'false' : 'true'; ?>;
     const _rsT = <?php echo json_encode(['title' => __('mcrs_title'), 'last' => __('mcrs_last'), 'start' => __('mcrs_start'), 'go' => __('mcrs_go'), 'hint' => __('mcrs_hint'), 'name' => basename(str_replace('\\', '/', (string)$getfile))], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
@@ -1015,6 +1017,7 @@ render_viewer_i18n([
         const last = m.container.scrollWidth - m.layout.delta;
         if (!(last >= 0) || Math.abs(m.container.scrollLeft - last) <= 1) return false;
         m.scrollTo(last, 0, true);
+        try { mcAnchorAct = -1; } catch (e) {} // ★ (2026-12-17 07:40) 앞 장 마지막 쪽으로 — 사람이 넘긴 것의 이어짐이라 읽던 자리를 이 쪽으로(mcKeepCfi)
         try { rendition.reportLocation(); } catch (e) {}
         return true;
     }
@@ -1207,12 +1210,38 @@ async function initBook() {
                 'body.dark *:not(a){color:#e0e0e0 !important;background-color:transparent !important}' +
                 'body.dark a,body.dark a *{color:#8ab4f8 !important}' +
                 'body.sepia{background:#f4ecd8 !important;color:#5b4636 !important}'; // 세피아는 바탕만(책의 진한 글자 색은 세피아 바탕에서도 잘 보임)
+            // ★ (2026-12-17 07:40) 바깥 화면이 관리자 웹 글꼴을 받았는지 — 받으면 이미 열린 책 화면에도 연결을 넣음(위 설명)
+            let mcEvFontOk = false;
+            if (EV_FONT.name && /^https:\/\/fonts\.googleapis\.com\//i.test(EV_FONT.url)) {
+                try {
+                    mcEvFontOk = !!(document.fonts && document.fonts.check && document.fonts.check("16px '" + EV_FONT.name + "'") && Array.prototype.some.call(document.fonts, f => f.family.replace(/["']/g, '') === EV_FONT.name && f.status === 'loaded'));
+                    if (!mcEvFontOk && document.fonts && document.fonts.load) {
+                        document.fonts.load("16px '" + EV_FONT.name + "'", '가A').then(function mcEvFontLate(list) {
+                            if (mcEvFontOk || !list || !list.length) return;
+                            mcEvFontOk = true;
+                            try {
+                                ((rendition && rendition.getContents && rendition.getContents()) || []).forEach(c => {
+                                    try {
+                                        const d = c && c.document; if (!d || !d.documentElement) return;
+                                        const h = d.getElementsByTagName('head')[0]; if (!h) return;
+                                        const ln = d.createElementNS(d.documentElement.namespaceURI || 'http://www.w3.org/1999/xhtml', 'link');
+                                        ln.setAttribute('rel', 'stylesheet'); ln.setAttribute('href', EV_FONT.url); h.appendChild(ln);
+                                    } catch (e) {}
+                                });
+                            } catch (e) {}
+                        }).catch(() => {});
+                    }
+                } catch (e) {}
+            }
             book.spine.hooks.content.register(function (doc) {
                 if (!doc || !doc.documentElement) return;
                 const ns = doc.documentElement.namespaceURI || 'http://www.w3.org/1999/xhtml';
                 let head = doc.getElementsByTagName('head')[0];
                 if (!head) { head = doc.createElementNS(ns, 'head'); doc.documentElement.insertBefore(head, doc.documentElement.firstChild); }
-                if (EV_FONT.name && /^https:\/\/fonts\.googleapis\.com\//i.test(EV_FONT.url)) {
+                // ★ (2026-12-17 07:40, 펜닐 '알아서' — 다른 뷰어 이어보기 점검) 책 화면 안 글꼴 연결은 바깥 화면이 그 글꼴을 이미 받았을 때만(캐시에서 바로 나옴)
+                //   — 글꼴 서버가 응답 없이 멈추면(폐쇄망·차단 등) 느린 기기에서 책 화면의 '다 불러옴'이 끝없이 미뤄져 책이 안 열렸음(재현: CPU 4배 느리게 + 응답 없음 → 40초 넘게 로딩).
+                //   아직이면 기본 글꼴로 열고, 받으면 그때 넣음(아래 mcEvFontLate — 늦게 흐른 글은 '자리 지키기' ③이 보던 자리로)
+                if (EV_FONT.name && /^https:\/\/fonts\.googleapis\.com\//i.test(EV_FONT.url) && mcEvFontOk) {
                     const ln = doc.createElementNS(ns, 'link'); ln.setAttribute('rel', 'stylesheet'); ln.setAttribute('href', EV_FONT.url); head.appendChild(ln);
                 }
                 const st = doc.createElementNS(ns, 'style');
@@ -1279,10 +1308,12 @@ async function initBook() {
             }
             if (location.hash === '#mcrs') { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} }
             if (!_rsUse) savedProgressData = null;
+            else if (savedProgress && savedProgress.cfi) mcReadAnchor = savedProgress.cfi; // ★ (2026-12-17 07:40) 이어 본 자리를 읽던 자리로(mcKeepCfi)
             
             if (_rsUse) {
                 // ★ (2026-11-02 10:01) 저장 위치가 이 책에 없는 장을 가리키면(다른 판으로 바뀜 등) 처음부터 — 전에는 책이 아예 안 열렸음
-                try { await rendition.display(savedProgress.cfi); } catch (eCfi) { await rendition.display(); }
+                try { await rendition.display(savedProgress.cfi); } catch (eCfi) { mcReadAnchor = null; await rendition.display(); } // ★ (2026-12-17 09:06, 다시 점검) 저장 위치로 못 열면 읽던 자리도 비움 — 안 비우면 책에 없는 위치를 사람이 넘길 때까지 계속 다시 저장했음
+                try { mcAnchorAct = guardActId; mcActAt = 0; } catch (eA) {} // ★ (2026-12-17 07:40) 이어 보기로 연 것은 사람 이동이 아님 — 읽던 자리 = 저장 위치(mcKeepCfi)
             } else {
                 await rendition.display();
                 // ★ (2026-11-15 fix169) 묻는 창에서 '처음부터 읽기'를 골랐으면 처음 위치·0% 로 저장 — 첫 위치는 저장하지 않고(아래 skipFirstRelocated) 진행률도
@@ -2210,6 +2241,24 @@ async function initBook() {
     // 위치 변경 핸들러
     let skipFirstRelocated = true;
     
+    // ★ (2026-12-17 07:40, 펜닐 '알아서') 저장할 자리 — 사람이 옮기지 않았으면 쪽 시작이 아니라 읽던 자리(마지막으로 사람이 옮긴 자리·이어 본 자리) 그대로
+    //   글꼴이 늦게 오거나 화면 크기가 바뀌어 쪽 나눔이 달라지면 '읽던 글자가 든 쪽'이 열리는데(epub.js), 그 쪽의 시작을 저장하면 들어갈 때마다 앞으로 밀렸음
+    //   (재현: 글꼴이 매번 6초 늦게 → 42 → 37 → 31 → 30문단). 사람이 쪽을 넘기면 새 쪽 시작이 저장됨(예전과 같음) — (09:06 주석만 실제 방식에 맞게 고침)
+    //   읽던 자리는 사람이 옮겼을 때만 바꿈(쪽 넘기기·목차·슬라이더 등 — 자리 지키기의 이동 번호 guardActId 가 바뀜). 글꼴 도착·화면 크기 변경·자리 지키기의 다시 그리기는 그대로
+    //   (처음엔 '보이는 쪽 안에 있으면'으로 했으나 글꼴이 오며 epub.js 가 중간 위치를 한 번 알려 와 그 자리로 바뀌어 여전히 밀렸음 — 시험으로 확인)
+    //   사람이 옮긴 뒤 6초 동안은 위치 보고를 따라감 — epub.js 가 그림·글이 자리 잡기 전 중간 위치를 먼저 알리고, 자리 지키기 ②가 최대 2.5초 기다린 뒤 다시 그림
+    //   (첫 보고만 받으면 중간 위치(시험: 42 대신 24·12문단)로 굳었음 — 시험으로 확인)
+    function mcKeepCfi(loc) {
+        const s = loc && loc.start && loc.start.cfi;
+        let moved = true;
+        try {
+            if (guardActId !== mcAnchorAct) { mcAnchorAct = guardActId; mcActAt = Date.now(); }
+            moved = (Date.now() - mcActAt < 6000) && !guardInResize();
+        } catch (x) {}
+        if (!moved && mcReadAnchor) return mcReadAnchor;
+        if (s) mcReadAnchor = s;
+        return s;
+    }
     function handleRelocated(location) {
         // ★ (2026-10-31) 진행률 표시는 첫 위치부터(저장만 건너뜀), 책 마지막 쪽은 100%
         const percent = percentOfLocation(location);
@@ -2223,14 +2272,15 @@ async function initBook() {
             return;
         }
         
+        const keepCfi = mcKeepCfi(location); // ★ (2026-12-17 07:40) 위 설명
         // 위치 정보가 준비된 경우에만 퍼센트 저장
         if (percent >= 0) {
-            if (location.start.cfi) {
-                saveProgress(location.start.cfi, percent);
+            if (keepCfi) {
+                saveProgress(keepCfi, percent);
             }
-        } else if (location.start && location.start.cfi) {
+        } else if (keepCfi) {
             // 위치 정보 없으면 CFI만 저장 (퍼센트는 -1로 표시해서 기존값 유지)
-            saveProgress(location.start.cfi, -1);
+            saveProgress(keepCfi, -1);
         }
     }
     
@@ -2239,7 +2289,7 @@ async function initBook() {
         try { sessionStorage.setItem('mycomix_marks_dirty', '1'); } catch (_d) {} // ★ (2026-12-10 13:55, 펜닐 요청 — v2.5.13) 돌아간 목록(폴더 화면 %·북마크)이 다시 읽게 — 만화 뷰어와 같은 표시
         if (rendition && rendition.location && rendition.location.start) {
             const loc = rendition.location;
-            const cfi = loc.start.cfi;
+            const cfi = mcKeepCfi(loc) || loc.start.cfi; // ★ (2026-12-17 07:40) 읽던 자리(위 mcKeepCfi)
             const percent = percentOfLocation(loc); // ★ (2026-10-31) 화면 표시와 같은 계산(마지막 쪽 100%)
             const data = new FormData();
             data.append('file', FILE_KEY);

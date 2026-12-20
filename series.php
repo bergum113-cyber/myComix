@@ -13,6 +13,8 @@ $_lib_t0 = microtime(true);
 require_once __DIR__ . "/bootstrap.php";
 handle_timeout_popup();
 require_once __DIR__ . "/library.php";
+require_once __DIR__ . "/library_hitomi.php"; // ★ (2026-12-17 11:17) 히토미 작품 정보(원제·원작·캐릭터·언어 표시, 관리자 가져오기)
+require_once __DIR__ . "/library_book.php";   // ★ (2026-12-17 13:18) 일반 책·소설 정보(그림·옮긴이·출판사·출간·ISBN 표시, 관리자 가져오기)
 
 $bidx = init_bidx();
 $_branding = load_branding();
@@ -33,6 +35,8 @@ if (!$sid && isset($_GET['file'])) {
 }
 
 $series = null; $vols = []; $terms = ['author' => [], 'group' => [], 'genre' => [], 'tag' => []]; // ★ (2026-11-02 01:53) 그룹
+$hm_row = null; $hm_cfg = ['on' => false, 'auto' => false]; // ★ (2026-12-17) 히토미
+$bk_row = null; $bk_on = false; $bk_which = 'hm'; // ★ (2026-12-17 13:18) 일반 책 — 📥 단추가 열 창(hm·bk)
 if ($db && $sid) {
     $st = $db->prepare('SELECT * FROM series WHERE id=?');
     $st->execute([$sid]);
@@ -64,6 +68,15 @@ if ($db && $sid) {
         $vols = mc_lib_series_volumes($db, $sid);
         $terms = mc_lib_series_terms($db, $sid);
         if (!$vols) $series = null; // 볼 수 있는 권이 없으면 존재하지 않는 것처럼
+        // ★ (2026-12-17 11:17) 히토미에서 가져온 값(보이기에서 뺀 항목 skip 은 숨김) · 설정
+        $hm_row = $series ? mc_hm_get($db, $sid) : null;
+        $hm_cfg = mc_hm_cfg($db);
+        if ($series) {
+            $bk_row = mc_bk_get($db, $sid);
+            $bk_on = mc_bk_on(mc_bk_cfg($db));
+            // 히토미 번호가 있는 작품(또는 히토미 정보를 넣은 작품)은 히토미 창, 그 밖은 책 창
+            if ($is_admin && $bk_on && (!$hm_cfg['on'] || !mc_bk_is_hm($db, $sid))) $bk_which = 'bk'; // 단추·창은 관리자만
+        }
     }
 }
 
@@ -116,34 +129,46 @@ if ($prog_only) {
         JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
-$first = $vols[0] ?? null;
+$first = $vols[mc_lib_rep_index($vols, (int)($series['rep_vid'] ?? 0))] ?? ($vols[0] ?? null); // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 작품 대표 권을 정했으면 들어왔을 때 그 권부터(표지·폴더 열기)
 $sr_pickable = $series && count($all_vols) > 1; // ★ (2026-11-12 23:14 fix132) 권(사본 포함)이 둘 이상이면 권을 눌렀을 때 위 표지·단추가 그 권으로(한 번 더 누르면 열림)
 // ★ (2026-11-18 18:03, 펜닐 요청 — fix215) fix211(고른 권 끔) 되돌림 — 위 표지·폴더 열기가 첫 권만 보여 권을 고를 수 있어야 함. 대신 고를 때 화면이 위로 튀지 않고 고른 권 표지에 '▶ 열기' 표시(아래 스크립트)
 $cover = $first ? mc_lib_thumb_url((int)$first['bidx'], $first['path']) : '';
 // ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 관리자 '작품 상세 배경'(Mihon 방식) — off=끔(예전 그대로) / top=위쪽 전체 폭 / full=위아래 전체 폭. 예전(12-14) 지운 기능과 키 이름을 달리함(그때 골라 둔 값이 남아 있어도 저절로 켜지지 않게)
 $sr_cbg = ($db && $series && function_exists('get_app_settings')) ? (string)get_app_settings('library.detail_cover_bg', 'off') : 'off';
 if (!in_array($sr_cbg, ['off', 'top', 'full'], true)) $sr_cbg = 'off';
+// ★ (2026-12-18 00:29, 펜닐 요청 '일반 이미지를 배경용으로 — 최대 100%, 쉽게') 관리자 '배경 조정' — 진하기·밝기·흐림·색(모두 0~100%). 안 정했으면 예전 그대로(진하기 위쪽 40·위아래 30, 밝기·색 100, 흐림 0)
+$sr_cbg_st = '';
+$sr_cbg_v = ['op' => 30, 'bl' => 0, 'mk' => 0]; // ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼) 작품 화면 '배경 조정' 창의 처음 값
+if ($sr_cbg !== 'off') {
+    $__a = get_app_settings('library.detail_cover_bg_adj', []);
+    $__a = is_array($__a) ? $__a : [];
+    // ★ (2026-12-18 09:34, 펜닐 요청) 밝기(0~150)·어둡게(0~100)·흐림(0~150) — 기본값 밝기 100·어둡게 70·흐림 0. 어둡게 = 표지 위에 배경색을 덮는 정도(표지 진하기 = 100 - 어둡게)
+    //   예전에 저장한 진하기(op)는 어둡게 = 100 - 진하기 로 이어 씀. 색(sa)은 더 안 씀
+    $__p = function ($k, $d, $mx = 100) use ($__a) { return isset($__a[$k]) && is_numeric($__a[$k]) ? max(0, min($mx, (int)$__a[$k])) : $d; };
+    // ★ (2026-12-18 10:02, 펜닐 요청 — FileStation 처럼 2개) 밝기(op = 표지가 밝고 진하게 보이는 정도 0~100, 기본 30)·흐림(0~150, 기본 0). 그림 자체 밝기(br)는 더 안 씀
+    //   예전 저장값: 어둡게(dk) → 밝기 = 100 - 어둡게
+    $__op = isset($__a['op']) && is_numeric($__a['op']) ? $__p('op', 30) : (isset($__a['dk']) && is_numeric($__a['dk']) ? 100 - $__p('dk', 70) : 30);
+    $__bl = $__p('bl', 0, 150);
+    $__mk = $__p('mk', 0); // ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼) 어두운 막(0~100, 기본 0 = 예전 모습) — 위아래 전체 폭에만, 위에서 아래로 점점 어둡게(위 15%→아래 80%). 키 dk 는 옛 '어둡게'라 mk
+    $sr_cbg_v = ['op' => $__op, 'bl' => $__bl, 'mk' => $__mk];
+    $__f = 'brightness(1)';
+    $sr_cbg_st = '--cbg-op:' . ($__op / 100) . ';--cbg-f:' . $__f . ($__bl ? ' blur(' . round($__bl / 5, 1) . 'px)' : '') . ';--cbg-f2:' . $__f . ($__bl ? ';--cbg-bx:' . (int)ceil($__bl / 5 * 2.5) . 'px' : '') . ';--cbg-mk:' . ($__mk / 100); // 흐림 100% = 20px · 150% = 30px
+    // ★ (2026-12-18 00:37, 재점검 — 흐림 100% 에서 폰 화면 가장자리가 어두워짐(밝기 100→72) 재현) 흐림이 그림 밖 투명과 섞여 가장자리가 어두워짐 → 흐림이 있을 때만 그림 층을 흐림 번짐(2.5배)만큼 더 크게(--cbg-bx). 흐림 0 이면 예전 그대로
+}
 // ★ (2026-11-12 21:22, 펜닐 요청 — 시안 10 · fix131) '같은 작가의 다른 작품'(작가 → 없으면 그룹, 볼 수 있는 작품만 12개)
 //   ★ (2026-11-12 23:12 fix132) 정보 표의 '파일' 줄(쪽수·용량)은 뺌 — 펜닐 요청
-$same = [];
+$same = []; $sr_same_total = 0; $sr_same_seed = 1; $sr_same_off = 0;
 if ($db && $series) {
     $__src = $terms['author'] ?: $terms['group'];
     $__tids = array_values(array_unique(array_map(function ($t) { return (int)$t['id']; }, $__src)));
+    // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 같은 작가의 다른 작품 — 개수 표시 + 볼 수 있는 것 전부(60개씩, [더 보기]로 이어 받음), 순서는 지금처럼 무작위(들어올 때마다 새 순서 — 같은 순서로 이어 받게 seed)
+    //   종전: 후보 40개 중 12개만, 표지는 번호 있는 권부터(2권이 표지가 되던 것 — r60 에서 고침)
+    $sr_same_seed = isset($_GET['same_more']) ? max(1, (int)($_GET['seed'] ?? 1)) : random_int(1, 2147483000);
+    $sr_same_off = isset($_GET['same_more']) ? max(0, (int)($_GET['off'] ?? 0)) : 0;
+    $sr_same_total = 0;
     if ($__tids) {
-        // ★ (2026-12-15 21:36, 펜닐 요청) 들어올 때마다 무작위 — 종전엔 DB 순서 앞 40개라 늘 같은 12개(N/A 처럼 수천 개여도 같은 것만). 후보 40개를 전체에서 무작위로 고르고, 그중 볼 수 있는 것 12개는 그대로
-        $__q = $db->prepare('SELECT series_id FROM (SELECT DISTINCT st.series_id FROM series_terms st WHERE st.term_id IN (' . implode(',', array_fill(0, count($__tids), '?')) . ') AND st.series_id <> ?) ORDER BY RANDOM() LIMIT 40');
-        $__q->execute(array_merge($__tids, [(int)$sid]));
-        $__fv = $db->prepare('SELECT bidx, path FROM volumes WHERE series_id=? AND missing=0 ORDER BY (vol_no IS NULL), vol_no, filename LIMIT 5');
-        $__nm = $db->prepare('SELECT name FROM series WHERE id=?');
-        foreach ($__q->fetchAll(PDO::FETCH_COLUMN) as $__s) {
-            $__fv->execute([(int)$__s]);
-            $__hit = null;
-            foreach ($__fv->fetchAll() as $__v) { if (mc_lib_can_access((int)$__v['bidx'], $__v['path'])) { $__hit = $__v; break; } }
-            if (!$__hit) continue;
-            $__nm->execute([(int)$__s]);
-            $same[] = ['id' => (int)$__s, 'name' => (string)$__nm->fetchColumn(), 'bidx' => (int)$__hit['bidx'], 'path' => $__hit['path']];
-            if (count($same) >= 12) break;
-        }
+        $__sw = mc_lib_same_works($db, (int)$sid, $__tids, $sr_same_seed, $sr_same_off, 60);
+        $same = $__sw['items']; $sr_same_total = (int)$__sw['total'];
     }
 }
 // ★ (2026-11-18 23:31, 펜닐 요청 — fix222) 즐겨찾기 ⭐(보기만) — 권: 그 파일이 즐겨찾기면 · 같은 작가 다른 작품: 그 작품의 책이 하나라도 즐겨찾기면(browse.php fix213 과 같은 판정)
@@ -170,6 +195,20 @@ try {
 } catch (Throwable $__e) { $sr_fav = []; $sr_fav_sids = []; }
 $sr_favm = '<span class="vol-favm" title="' . __h('fav_shelf_title') . '" aria-label="' . __h('fav_shelf_title') . '">⭐</span>';
 $sr_favr = str_replace('class="vol-favm"', 'class="vol-favm vol-favr"', $sr_favm); // fix226 권 표지용(오른쪽 위)
+// ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 같은 작가의 다른 작품 카드 한 칸(처음 화면·[더 보기] 같은 모양)
+$sr_same_card = function ($s) use ($sr_fav_sids, $sr_favm) {
+    return '<a class="sr-same-it" href="series.php?sid=' . (int)$s['id'] . '&amp;bidx=' . (int)$s['bidx'] . '" title="' . h($s['name']) . '">'
+        . '<div class="vol-cover"><img src="' . h(mc_lib_thumb_url((int)$s['bidx'], $s['path'])) . '" alt="" loading="lazy" decoding="async" onerror="this.style.visibility=\'hidden\'">' . (!empty($sr_fav_sids[(int)$s['id']]) ? $sr_favm : '') . '</div>'
+        . '<div class="sr-same-nm">' . h($s['name']) . '</div></a>';
+};
+// ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) [더 보기] — 다음 60개 카드만(JSON). 처음 화면과 같은 권한·순서(seed)
+if (isset($_GET['same_more'])) {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    $__h = ''; foreach ($same as $__s) $__h .= $sr_same_card($__s);
+    echo json_encode(['ok' => 1, 'html' => $__h, 'next' => $sr_same_off + 60, 'total' => $sr_same_total], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    exit;
+}
 $status_label = ['completed' => __('lib_status_completed'), 'ongoing' => __('lib_status_ongoing'), 'hiatus' => __('lib_status_hiatus')];
 $csrf_token = generate_csrf_token();
 if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((microtime(true) - $_lib_t0) * 1000, 1)); // ★ (2026-10-29) 처리 시간(개발자 도구 → 네트워크 → 타이밍)
@@ -205,6 +244,28 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
   .chip-genre  { background:#fdf0ee; border-color:#efc3bc; color:#b23121 !important; }
   .chip-tag    { background:#f1f2f4; border-color:#d3d6db; color:#444 !important; }
   .chip:hover { filter:brightness(.95); }
+  /* ★ (2026-12-17 23:10, 펜닐 제보 '배경이 있으면 태그에 마우스를 올려도 구분이 안 됨') 칩이 어두운 색이 되는 표지 배경·어두운 화면에서는 어둡게(.95) 해도 차이가 거의 없었음(밝기 차 3.3 — 밝은 화면은 10.6)
+     → 밝게 + 테두리를 밝게 둘러 구분 */
+  body.sr-cbg-top a.chip:hover, body.sr-cbg-full a.chip:hover, body.sr-cbg-top button.sr-tmore:hover, body.sr-cbg-full button.sr-tmore:hover,
+  .dark-mode a.chip:hover, [data-theme="dark"] a.chip:hover, .dark-mode button.sr-tmore:hover, [data-theme="dark"] button.sr-tmore:hover { filter:brightness(1.45); box-shadow:0 0 0 1px rgba(255,255,255,.5); }
+  /* ★ (2026-12-17 11:17) 히토미에서 가져온 원제·원작·캐릭터·언어(누르는 칩 아님) · 출처 줄 */
+  .chip-par  { background:#fff4e5; border-color:#ffd8a8; color:#8a4b00 !important; }
+  .chip-chr  { background:#fde7f3; border-color:#f7c1dd; color:#9c1d63 !important; }
+  .chip-lang { background:#eef2ff; border-color:#c5cae9; color:#3949ab !important; }
+  span.chip:hover { filter:none; }
+  .sr-jt { color:#777; font-size:.92rem; margin:-4px 0 6px; overflow-wrap:anywhere; }
+  .sr-hm { font-size:.78rem; color:#888; margin-top:6px; display:flex; flex-wrap:wrap; gap:2px 8px; align-items:center; }
+  .sr-hm .sr-hm-dot { width:7px; height:7px; border-radius:50%; background:#2e9e5b; display:inline-block; }
+  .sr-hm.is-check .sr-hm-dot { background:#e0a100; }
+  .sr-hm.is-bad .sr-hm-dot { background:#d9534f; } /* ★ (2026-12-19 11:24, 펜닐 요청 '진행 상황 헷갈리지 않게 · 못 찾은 건 작품 상세에 이유') */
+  .sr-hm a { cursor:pointer; }
+  .chip-bkp { background:#eef6ff; color:#1f4f82; border:1px solid #cfe2f7; } /* ★ (2026-12-17 13:18) 그림·옮긴이(누르는 칩 아님) */
+  .sr-bkv { font-size:.88rem; }
+  .dark-mode .chip-bkp, [data-theme="dark"] .chip-bkp { background:#1d2c3d; color:#a9cbef; border-color:#2c4560; }
+  .dark-mode .chip-par, [data-theme="dark"] .chip-par { background:#3a2a14; border-color:#6b4a1e; color:#ffcf8a !important; }
+  .dark-mode .chip-chr, [data-theme="dark"] .chip-chr { background:#3a1a2c; border-color:#6b2d51; color:#ffb3da !important; }
+  .dark-mode .chip-lang, [data-theme="dark"] .chip-lang { background:#1f2547; border-color:#3a4380; color:#b3bcff !important; }
+  .dark-mode .sr-jt, [data-theme="dark"] .sr-jt, .dark-mode .sr-hm, [data-theme="dark"] .sr-hm { color:#aaa; }
   .chip-label { font-size:.75rem; color:#999; margin-right:4px; align-self:center; }
   .sr-status { display:inline-block; font-size:.75rem; padding:1px 8px; border-radius:4px; margin-left:6px; vertical-align:middle; background:#28a745; color:#fff; }
   .sr-status.ongoing { background:#17a2b8; } .sr-status.hiatus { background:#6c757d; }
@@ -278,8 +339,15 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
   .sr-tbl { display:grid; grid-template-columns:auto minmax(0, 1fr); gap:6px 12px; margin:8px 0 6px; font-size:.9rem; }
   .sr-tbl dt { color:#777; font-weight:400; white-space:nowrap; padding-top:3px; }
   .sr-tbl dd { margin:0; display:flex; flex-wrap:wrap; gap:5px; align-items:center; min-width:0; }
+  /* ★ (2026-12-17 22:12, 펜닐 요청) 태그 — PC·태블릿·폰 가로는 전부, 폰 세로만 6개 + [+N](누르면 펼침) */
+  .sr-tmore { display:none; cursor:pointer; font:inherit; font-size:.82rem; line-height:inherit; color:#666 !important; background:transparent; border-color:#d3d6db; border-style:dashed; }
+  /* ★ (2026-12-18 13:59, 펜닐 요청 '태그를 개수로 고정 → 해상도별로, 칸을 너무 많이 차지') 개수(폰 6개) 대신 줄 수 — 폰 가로 1줄 · 그 밖 2줄 + [+N] (js/mc-tagclamp.js, 아래 스크립트) */
   .sr-same { margin-top:26px; }
   .sr-same h2 { font-size:1.1rem; margin:0 0 10px; }
+  .sr-same h2 .sr-same-n { font-weight:400; font-size:.9rem; opacity:.75; } /* ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 개수 */
+  .sr-same-more { display:flex; align-items:center; justify-content:center; aspect-ratio:3/4; min-width:0; border:1px dashed rgba(128,128,128,.6); border-radius:6px; background:transparent; color:inherit; font-size:.85rem; cursor:pointer; padding:6px; align-self:start; }
+  .sr-same-more:hover { border-color:#39c5bb; color:#39c5bb; } .sr-same-more[disabled] { opacity:.5; cursor:default; }
+  @media (max-width:576px) { .sr-same-more { flex:0 0 96px; } }
   .sr-same-row { display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:14px 12px; }
   .sr-same-row { grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:16px 12px; } /* ★ (2026-11-20 20:55, 펜닐 요청 — fix257) 표지 크기 설정이 없을 때도 권 그리드(.vols-grid 기본 120px~·간격 16·12)와 같은 칸 */
   /* ★ (2026-11-20 15:48, 펜닐 요청 — fix254) 그리드 권·같은 작가 칸 회색 테두리(inset -3px)가 상세 칸 선보다 3px 튀어나오던 것 — 폰·태블릿(fix250)에 이어 PC 도. ★ (2026-11-20 16:49 fix256 주석) PC 들임은 fix255·fix256 에서 되돌림(아래) — PC 칸 수가 줄었음. 폰·태블릿의 같은 작가 가로 줄은 아래 규칙(안쪽 3px 여유)이 덮어씀 */
@@ -299,7 +367,7 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
     .sr-head { gap:28px; padding:24px; }
     .sr-cover { flex-basis:240px; width:240px; }
     .sr-info h1 { font-size:1.75rem; }
-    .sr-tbl { grid-template-columns:auto minmax(0, 1fr) auto minmax(0, 1fr); gap:10px 14px; }
+    .sr-tbl { gap:10px 14px; } /* ★ (2026-12-17 20:20, 펜닐 요청 '정보 위치 고정') PC 도 한 줄에 한 항목 — 종전 4칸(두 쌍 나란히)은 앞 항목 길이에 따라 원작·언어가 왼쪽·오른쪽을 오갔음 */
   }
   @media (max-width:576px) {
     .sr-head { gap:12px; padding:12px; flex-direction:column; align-items:center; }
@@ -389,11 +457,11 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
   body.sr-cbg-top .sr-fix:not(.is-on), body.sr-cbg-full .sr-fix:not(.is-on) { position:relative; isolation:isolate; }
   .sr-cbg { position:absolute; top:0; bottom:0; left:50%; width:var(--cbg-w, 100vw); transform:translateX(-50%); overflow:hidden; z-index:-1; pointer-events:none; }
   body.sr-cbg-top .sr-fix:not(.is-on) { margin:-10px -12px 0; padding:10px 12px 12px; } /* ★ (2026-12-15 16:41) 고정 칸이 어두워지므로 고정 안 될 때(낮은 화면)도 위·양옆 여백까지 덮음(종전: 띠만 위로 10px) */
-  .sr-cbg > i, .sr-cbgp > i { position:absolute; top:-8px; left:-8px; right:-8px; bottom:-8px; background:var(--cbg-img, none) center top / cover no-repeat; filter:blur(1.5px); opacity:.4; } /* ★ (2026-12-15 11:39, 펜닐 제보 — 너무 안 보임) 흐림 4px·진하기 .2 → 1.5px·.4 (펜닐 예시: 위쪽 약 39%) — 썸네일이 282×400 이라 흐림을 아예 없애면 크게 늘렸을 때 거칠어 1.5px 남김 */
-  html[data-cbg-hi] .sr-cbg > i, html[data-cbg-hi] .sr-cbgp > i { filter:none; } /* ★ (2026-12-15 16:41, 펜닐 제보 — 표지보다 많이 흐림) 배경용 큰 그림(thumb.php bg=1, 긴 변 1200)을 받으면 흐림 없이 — 받기 전(썸네일)만 1.5px */
+  .sr-cbg > i, .sr-cbgp > i { position:absolute; top:calc(-8px - var(--cbg-bx, 0px)); left:calc(-8px - var(--cbg-bx, 0px)); right:calc(-8px - var(--cbg-bx, 0px)); bottom:calc(-8px - var(--cbg-bx, 0px)); background:var(--cbg-img, none) center top / cover no-repeat; filter:blur(1.5px) var(--cbg-f, brightness(1)); opacity:var(--cbg-op, .4); } /* ★ (2026-12-18 00:29) 관리자 '배경 조정' 값(--cbg-op·--cbg-f — 안 정했으면 예전 그대로) */ /* ★ (2026-12-15 11:39, 펜닐 제보 — 너무 안 보임) 흐림 4px·진하기 .2 → 1.5px·.4 (펜닐 예시: 위쪽 약 39%) — 썸네일이 282×400 이라 흐림을 아예 없애면 크게 늘렸을 때 거칠어 1.5px 남김 */
+  html[data-cbg-hi] .sr-cbg > i, html[data-cbg-hi] .sr-cbgp > i { filter:var(--cbg-f, none); } /* ★ (2026-12-15 16:41, 펜닐 제보 — 표지보다 많이 흐림) 배경용 큰 그림(thumb.php bg=1, 긴 변 1200)을 받으면 흐림 없이 — 받기 전(썸네일)만 1.5px */
   body.sr-cbg-top .sr-cbg > i { -webkit-mask-image:linear-gradient(to bottom, #000 15%, transparent); mask-image:linear-gradient(to bottom, #000 15%, transparent); } /* ★ (2026-12-15 11:39) 30% 부터 사라지던 것 → 위에서부터 아래로 서서히(예시처럼) */
-  body.sr-cbg-full .sr-cbg > i { bottom:auto; height:calc(var(--cbg-h, 100vh) + 16px); }
-  body.sr-cbg-full .sr-cbg > i, .sr-cbgp > i { opacity:.3; } /* ★ (2026-12-15 11:39, 펜닐 제보) 위아래 전체 폭 = 화면 전체에 고르게 .3 (펜닐 예시: 약 26~28%) */
+  body.sr-cbg-full .sr-cbg > i { bottom:auto; height:calc(var(--cbg-h, 100vh) + 16px + 2 * var(--cbg-bx, 0px)); }
+  body.sr-cbg-full .sr-cbg > i, .sr-cbgp > i { opacity:var(--cbg-op, .3); } /* ★ (2026-12-15 11:39, 펜닐 제보) 위아래 전체 폭 = 화면 전체에 고르게 .3 (펜닐 예시: 약 26~28%) */
   body.sr-cbg-full .sr-fix:not(.is-on) > .sr-cbg { display:none; } /* 고정 안 될 때(낮은 창)는 화면 전체 층이 그대로 보임 */
   /* ★ (2026-12-15 16:41, 펜닐 요청 — 예시처럼 어둡게) 배경이 켜지면 밝은 화면이어도 배경 자리는 어둡게(글자 흰색) — 위쪽 = 고정 칸(.sr-fix)만, 위아래 = 본문 칸(.lib-wrap) 전체.
      PHP 가 그 칸에 dark-mode 표시를 붙여 다크 규칙(css/darkmode.css·이 파일의 '.dark-mode 요소')을 그 안에만 씀 — darkmode.js 는 html·body 표시만 바꾸므로 서로 건드리지 않음 */
@@ -422,10 +490,10 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
     .sr-cbg > i, .sr-cbgp > i { background-size:auto var(--cbg-h, 100vh); background-position:center top;
       -webkit-mask-image:linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 48px), #000 calc(50% + var(--cbg-iw) / 2 - 48px), transparent calc(50% + var(--cbg-iw) / 2));
       mask-image:linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 48px), #000 calc(50% + var(--cbg-iw) / 2 - 48px), transparent calc(50% + var(--cbg-iw) / 2)); }
-    .sr-cbg::before, .sr-cbgp::before { content:""; position:absolute; top:-40px; left:-40px; right:-40px; height:calc(var(--cbg-h, 100vh) + 80px); background:var(--cbg-img, none) center top / cover no-repeat; filter:blur(28px); opacity:.4;
+    .sr-cbg::before, .sr-cbgp::before { content:""; position:absolute; top:-40px; left:-40px; right:-40px; height:calc(var(--cbg-h, 100vh) + 80px); background:var(--cbg-img, none) center top / cover no-repeat; filter:blur(28px) var(--cbg-f2, brightness(1)); opacity:var(--cbg-op, .4);
       -webkit-mask-image:linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 40px), transparent calc(50% - var(--cbg-iw) / 2 + 88px), transparent calc(50% + var(--cbg-iw) / 2 - 88px), #000 calc(50% + var(--cbg-iw) / 2 - 40px));
       mask-image:linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 40px), transparent calc(50% - var(--cbg-iw) / 2 + 88px), transparent calc(50% + var(--cbg-iw) / 2 - 88px), #000 calc(50% + var(--cbg-iw) / 2 - 40px)); }
-    body.sr-cbg-full .sr-cbg::before, .sr-cbgp::before { opacity:.3; }
+    body.sr-cbg-full .sr-cbg::before, .sr-cbgp::before { opacity:var(--cbg-op, .3); }
     body.sr-cbg-full .sr-fix:not(.is-on) > .sr-cbg::before { display:none; }
     /* 위쪽 전체 폭: 아래로 서서히 사라짐(종전과 같음) + 가로 섞임 — 두 그라데이션을 겹쳐(intersect) 씀 */
     body.sr-cbg-top .sr-cbg > i {
@@ -445,15 +513,52 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
   body.sr-cbg-full .sr-cbg { left:0; right:0; width:auto; transform:none; overflow:visible; clip-path:inset(0 -9999px var(--cbg-cut, 0px) -9999px); background:transparent; }
   body.sr-cbg-full .sr-cbg::after { content:""; position:fixed; top:0; left:0; width:var(--cbg-w, 100vw); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 2px); background:#121212; z-index:-1; } /* ★ (2026-12-15 20:48) 검은 바탕도 그림과 같은 화면 기준 요소로 — 일반 바탕·그림자 띠였을 때 그림과 잘리는 반올림이 달라 경계 한 줄에 그림만 남아 밝은 1px 줄(배율 1.25 시험) */
   body.sr-cbg-full .sr-fix.is-on { background:transparent; } /* ★ (2026-12-15 20:47) 고정 칸의 검은 바탕은 위 그림 층(.sr-cbg)이 대신 — 고정 칸 아래 끝이 픽셀 사이(예: 275.6px)에 걸리면 그 줄 하나가 두 층이 반씩 섞여 어두운 1px 줄이 생겼음(시험: 폰·배율 1.25). 그림 층 아래 끝은 --cbg-cut 으로 화면 픽셀 경계에 맞춤 */
-  body.sr-cbg-full .sr-cbg > i { position:fixed; top:-8px; left:-8px; right:auto; bottom:auto; width:calc(var(--cbg-w, 100vw) + 16px); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 10px); }
+  body.sr-cbg-full .sr-cbg > i { position:fixed; top:calc(-8px - var(--cbg-bx, 0px)); left:calc(-8px - var(--cbg-bx, 0px)); right:auto; bottom:auto; width:calc(var(--cbg-w, 100vw) + 16px + 2 * var(--cbg-bx, 0px)); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 10px + 2 * var(--cbg-bx, 0px)); }
   @media (min-aspect-ratio: 1/1) { body.sr-cbg-full .sr-cbg::before { position:fixed; top:-40px; left:-40px; right:auto; width:calc(var(--cbg-w, 100vw) + 80px); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 100px); } /* ★ (2026-12-15 21:49) 흐림(28px) 번짐 폭만큼 아래로 더(고정 칸 끝 + 60px) — 끝에 딱 맞추면 흐림이 아래 끝에서 투명하게 번져 PC 경계가 옅어졌음(시험). 평소엔 clip-path 로 고정 칸 끝에서 잘림 */ }
   /* ★ (2026-12-15 21:45, '다시 확인' 검토) 고정 칸 안의 화면 기준 요소(그림·검은 바탕·흐린 양옆) 높이를 고정 칸 아래 끝(--cbg-hb)까지만 — 아이폰·아이패드 WebKit 에
      돌리거나 두 손가락 확대 뒤 clip-path 가 화면 기준 자식을 안 자르는 버그(bugs.webkit.org 221261, 미해결)가 있어, 그때 화면 전체 크기의 검은 바탕이 아래 내용을 다 덮을 수 있었음.
      그림 크기는 '화면 전체를 덮는 크기'를 식으로 적어(요소 높이와 무관) 화면 전체 그림과 똑같이 — 화면 전체 그림도 같은 식(종전 cover 와 같은 값) */
-  body.sr-cbg-full .sr-cbg > i, body.sr-cbg-full .sr-cbgp > i { background-size:max(calc(var(--cbg-w, 100vw) + 16px), calc((var(--cbg-h, 100vh) + 16px) * var(--cbg-ar, .7))) auto; }
+  body.sr-cbg-full .sr-cbg > i, body.sr-cbg-full .sr-cbgp > i { background-size:max(calc(var(--cbg-w, 100vw) + 16px + 2 * var(--cbg-bx, 0px)), calc((var(--cbg-h, 100vh) + 16px + 2 * var(--cbg-bx, 0px)) * var(--cbg-ar, .7))) auto; }
   @media (min-aspect-ratio: 1/1) {
     body.sr-cbg-full .sr-cbg > i, body.sr-cbg-full .sr-cbgp > i { background-size:auto var(--cbg-h, 100vh); }
     body.sr-cbg-full .sr-cbg::before, body.sr-cbg-full .sr-cbgp::before { background-size:max(calc(var(--cbg-w, 100vw) + 80px), calc((var(--cbg-h, 100vh) + 80px) * var(--cbg-ar, .7))) auto; }
+  }
+  /* ★ (2026-12-20 12:32, 펜닐 제보 '첫 그림이 작은 가로 그림(약 640×478)인 작품 — 상세 배경이 확대돼 흐림')
+     넓은 화면은 그림을 화면 높이에 맞춰 키움 → 원본이 작으면 2~2.5배로 늘어 흐렸음. 원본(배경용 그림) 높이의 1.5배가 화면보다 작을 때만(html[data-cbg-small], 아래 스크립트)
+     그 높이(--cbg-ih)까지만 키워 위 가운데에 두고, 아래·양옆은 같은 그림을 흐리게(종전 양옆 흐림 층) — 아래 끝 120px 쯤은 서로 섞임. 큰 그림은 이 속성이 없어 종전과 똑같음 */
+  @media (min-aspect-ratio: 1/1) {
+    html[data-cbg-small] .sr-cbg, html[data-cbg-small] .sr-cbgp { --cbg-iw:calc(var(--cbg-ih, var(--cbg-h, 100vh)) * var(--cbg-ar, .7)); }
+    html[data-cbg-small] .sr-cbg > i, html[data-cbg-small] .sr-cbgp > i, html[data-cbg-small] body.sr-cbg-full .sr-cbg > i, html[data-cbg-small] body.sr-cbg-full .sr-cbgp > i { background-size:auto var(--cbg-ih, var(--cbg-h, 100vh)); }
+    html[data-cbg-small] body.sr-cbg-full .sr-cbg > i, html[data-cbg-small] .sr-cbgp > i {
+      -webkit-mask-image:linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 48px), #000 calc(50% + var(--cbg-iw) / 2 - 48px), transparent calc(50% + var(--cbg-iw) / 2)), linear-gradient(to bottom, #000 calc(var(--cbg-ih, 9999px) - 120px), transparent calc(var(--cbg-ih, 9999px) + 8px));
+      -webkit-mask-composite:source-in;
+      mask-image:linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 48px), #000 calc(50% + var(--cbg-iw) / 2 - 48px), transparent calc(50% + var(--cbg-iw) / 2)), linear-gradient(to bottom, #000 calc(var(--cbg-ih, 9999px) - 120px), transparent calc(var(--cbg-ih, 9999px) + 8px));
+      mask-composite:intersect; }
+    html[data-cbg-small] body.sr-cbg-full .sr-cbg::before, html[data-cbg-small] .sr-cbgp::before {
+      -webkit-mask-image:linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 40px), transparent calc(50% - var(--cbg-iw) / 2 + 88px), transparent calc(50% + var(--cbg-iw) / 2 - 88px), #000 calc(50% + var(--cbg-iw) / 2 - 40px)), linear-gradient(to bottom, transparent calc(var(--cbg-ih, 9999px) - 88px), #000 calc(var(--cbg-ih, 9999px) + 40px));
+      -webkit-mask-composite:source-over;
+      mask-image:linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 40px), transparent calc(50% - var(--cbg-iw) / 2 + 88px), transparent calc(50% + var(--cbg-iw) / 2 - 88px), #000 calc(50% + var(--cbg-iw) / 2 - 40px)), linear-gradient(to bottom, transparent calc(var(--cbg-ih, 9999px) - 88px), #000 calc(var(--cbg-ih, 9999px) + 40px));
+      mask-composite:add; }
+  }
+  /* ★ (2026-12-20 13:27, 펜닐 제보 '폰 세로는 확대돼 흐리고 PC 는 좀 줄어듦 — PC/모바일·가로/세로·해상도에 맞게, 선명도는 떨어지지 않게')
+     세로 화면(폰 세로)도 같은 방식 — 종전엔 화면을 꽉 채우려 그림을 화면 높이에 맞춰(cover) 폰에서 4~5배(기기 화소 기준)로 늘었음.
+     그림 크기(--cbg-ih)는 아래 스크립트가 기기 화소 배율까지 따져 정함. 남는 아래·양옆은 같은 그림을 흐리게(위아래 전체 폭) */
+  @media not all and (min-aspect-ratio: 1/1) {
+    html[data-cbg-small] .sr-cbg, html[data-cbg-small] .sr-cbgp { --cbg-iw:calc(var(--cbg-ih, var(--cbg-h, 100vh)) * var(--cbg-ar, .7)); }
+    html[data-cbg-small] .sr-cbg > i, html[data-cbg-small] .sr-cbgp > i, html[data-cbg-small] body.sr-cbg-full .sr-cbg > i, html[data-cbg-small] body.sr-cbg-full .sr-cbgp > i { background-size:auto var(--cbg-ih, var(--cbg-h, 100vh)); background-position:center top; }
+    html[data-cbg-small] body.sr-cbg-full .sr-cbg > i, html[data-cbg-small] .sr-cbgp > i {
+      -webkit-mask-image:linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 32px), #000 calc(50% + var(--cbg-iw) / 2 - 32px), transparent calc(50% + var(--cbg-iw) / 2)), linear-gradient(to bottom, #000 calc(var(--cbg-ih, 9999px) - 100px), transparent calc(var(--cbg-ih, 9999px) + 8px));
+      -webkit-mask-composite:source-in;
+      mask-image:linear-gradient(to right, transparent calc(50% - var(--cbg-iw) / 2), #000 calc(50% - var(--cbg-iw) / 2 + 32px), #000 calc(50% + var(--cbg-iw) / 2 - 32px), transparent calc(50% + var(--cbg-iw) / 2)), linear-gradient(to bottom, #000 calc(var(--cbg-ih, 9999px) - 100px), transparent calc(var(--cbg-ih, 9999px) + 8px));
+      mask-composite:intersect; }
+    html[data-cbg-small] body.sr-cbg-full .sr-cbg::before, html[data-cbg-small] .sr-cbgp::before { content:""; position:absolute; top:-40px; left:-40px; right:-40px; height:calc(var(--cbg-h, 100vh) + 80px);
+      background:var(--cbg-img, none) center top / max(calc(var(--cbg-w, 100vw) + 80px), calc((var(--cbg-h, 100vh) + 80px) * var(--cbg-ar, .7))) auto no-repeat; filter:blur(28px) var(--cbg-f2, brightness(1)); opacity:var(--cbg-op, .3); pointer-events:none;
+      -webkit-mask-image:linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 24px), transparent calc(50% - var(--cbg-iw) / 2 + 64px), transparent calc(50% + var(--cbg-iw) / 2 - 64px), #000 calc(50% + var(--cbg-iw) / 2 - 24px)), linear-gradient(to bottom, transparent calc(var(--cbg-ih, 9999px) - 70px), #000 calc(var(--cbg-ih, 9999px) + 40px));
+      -webkit-mask-composite:source-over;
+      mask-image:linear-gradient(to right, #000 calc(50% - var(--cbg-iw) / 2 + 24px), transparent calc(50% - var(--cbg-iw) / 2 + 64px), transparent calc(50% + var(--cbg-iw) / 2 - 64px), #000 calc(50% + var(--cbg-iw) / 2 - 24px)), linear-gradient(to bottom, transparent calc(var(--cbg-ih, 9999px) - 70px), #000 calc(var(--cbg-ih, 9999px) + 40px));
+      mask-composite:add; }
+    html[data-cbg-small] body.sr-cbg-full .sr-cbg::before { position:fixed; right:auto; width:calc(var(--cbg-w, 100vw) + 80px); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 100px); }
+    html[data-cbg-small] body.sr-cbg-full .sr-fix:not(.is-on) > .sr-cbg::before { display:none; }
   }
   /* ★ (2026-12-15 20:44, 펜닐 제보 — 도서 목록(목록 보기)에 검은색) 위아래 전체 폭에서 목록 보기 줄 바탕 #1e1e1e → 반투명, 파일 이름 #999 → 밝게 */
   body.sr-cbg-full .vols-list .vol { background:transparent; border-color:transparent; } /* ★ (2026-12-15 21:17, 펜닐 요청) 위아래 전체 폭: 도서 목록(목록 보기) 줄의 바탕·테두리 빼기(선 두께는 남겨 크기·위치 그대로, 고른·본·마우스 표시는 그대로) — 20:44 판의 반투명 바탕 대신 */
@@ -508,18 +613,97 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
 <?php // ★ (2026-10-31) 관리자 '라이브러리' 썸네일 크기(없으면 예전처럼 '즐겨찾기 책장' 값) — 정수 px만 들어감
 $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('series') : ''; if ($_mc_thumb_css !== ''): ?>
 <style id="mcThumbLayout"><?php echo $_mc_thumb_css; ?></style>
+<style id="srHeadFit">
+  <?php echo mc_lib_tag_sx_css(); /* ★ (2026-12-18 16:04, 펜닐 제보) 태그 ♀·♂ 를 글꼴과 상관없는 그림으로 — 줄 맞춤 */ ?>
+  /* ★ (2026-12-18 13:59, 펜닐 요청 "정보가 들어가니 상세가 차지하는 게 엄청 늘어 PC·모바일에서 부담 — 상세 위쪽을 줄이고 해상도별 크기 고정")
+     잰 것(태그 29개 작품): 폰 세로 위쪽 625px/화면 664(94%) · 폰 가로 359/342(105% — 고정도 안 됨) · 태블릿·PC 530~580px(태그 다 보임)
+     ① 표지 크기 고정 — PC(992px~) 180 · 태블릿·작은 창 150 · 폰 세로·가로 110 (화면 높이 따라 커지던 것 대신. 폰은 아래 도서 목록 표지 84~94px 보다 큼 — fix245 그대로)
+     ② 폰 세로 — 표지 옆에는 제목·일본어 제목·권수만, 작가·태그 등 표와 단추·출처는 아래 화면 폭 전체(좁은 칸에 태그가 한 줄에 하나씩 쌓이던 것)
+     ③ 폰 가로 — 줄 간격·글자 조금 작게, 단추와 출처를 한 줄에
+     ④ 태그는 줄 수로(폰 가로 1줄 · 그 밖 2줄) — js/mc-tagclamp.js */
+  .sr-cover { flex:0 0 150px; width:150px; }
+  @media (min-width:992px) { .sr-cover { flex-basis:180px; width:180px; } .sr-head { gap:22px; padding:18px; } .sr-tbl { gap:6px 14px; } } /* 표 줄 간격 10 → 6px */
+  @media (max-width:576px) {
+    :root { --sr-hw:110px; }
+    .sr-head { display:grid; grid-template-columns:var(--sr-hw) minmax(0, 1fr); column-gap:12px; row-gap:0; align-items:start; }
+    .sr-info { display:contents; }
+    .sr-cover { grid-column:1; grid-row:1 / span 4; width:var(--sr-hw); }
+    .sr-info > * { grid-column:2; min-width:0; }
+    .sr-info > .sr-tbl, .sr-info > .sr-desc, .sr-info > .sr-actions, .sr-info > .sr-hm { grid-column:1 / -1; }
+    .sr-tbl { margin:10px 0 2px; gap:5px 10px; font-size:.85rem; }
+    .sr-tbl dt { padding-top:1px; }
+    .sr-actions { margin-top:6px; }
+    .sr-hm { margin-top:5px; }
+    /* ★ (2026-12-18 16:29, 펜닐 요청 "폰 세로는 상세가 고정이어야 — 정보가 많이 붙으면 고정이 풀림 · 작가·그룹·태그 정도만, 단추 자리 조정, 정보 출처 줄 제거 → 불필요한 것 다 빼줘")
+       표지 옆: 제목·권수·단추(짧은 글) / 아래: 작가·그룹·태그(1줄)만 — 장르·원작·언어·캐릭터·책 정보·설명은 폰 세로에서 안 보임 → 위쪽이 화면의 절반 안이라 늘 고정 */
+    .sr-tbl > dt:not(.sr-k), .sr-tbl > dd:not(.sr-k), .sr-info > .sr-desc { display:none; }
+    .sr-info > h1, .sr-info > .sr-jt, .sr-info > .sr-meta, .sr-info > .sr-pick { order:0; }
+    .sr-info > .sr-actions { order:1; grid-column:2; margin-top:6px; gap:5px; }
+    .sr-info > .sr-tbl, .sr-info > .sr-hm { order:2; }
+    .sr-cover { grid-row:1 / span 5; }
+    .sr-actions .btn { padding:2px 8px; font-size:.76rem; }
+    .sr-actions .sr-bl { display:none; }
+    .sr-actions .sr-bs { display:inline; }
+    .sr-info h1 { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  }
+  .sr-bs { display:none; } /* 폰 세로 밖에서는 긴 글 그대로 */
+  /* ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼)
+     어두운 막: 위아래 전체 폭에서 그림 층 바로 위에 — 화면 위 15% → 아래 80% 검정(× 막 값). 본문 칸 층은 화면 전체(fixed), 고정 칸 층은 고정 칸만큼(위에 붙어 있으므로 화면 위부터의 그라데이션과 같음) */
+  .sr-cbgmk { display:none; }
+  body.sr-cbg-full .sr-cbgmk { display:block; position:fixed; left:0; top:0; width:var(--cbg-w, 100%); height:var(--cbg-h, 100%); z-index:-1; pointer-events:none;
+    background:linear-gradient(to bottom, rgba(0,0,0,calc(.15 * var(--cbg-mk, 0))), rgba(0,0,0,calc(.8 * var(--cbg-mk, 0)))) center top / 100% var(--cbg-h, 100vh) no-repeat; }
+  body.sr-cbg-full .sr-fix > .sr-cbgmk { position:absolute; left:50%; transform:translateX(-50%); width:var(--cbg-w, 100vw); top:0; height:100%; }
+  body.sr-cbg-full .sr-fix:not(.is-on) > .sr-cbgmk { display:none; } /* 고정 안 될 때는 본문 칸 층이 그대로 보임(그림 층과 같음) */
+  /* 배경 조정 창 — 좁고 세로로 길쭉, 스크롤 없음. 뒤 화면이 보이게 어둡게 덮지 않음 */
+  #srCbgBox { position:fixed; right:16px; top:64px; width:360px; max-width:calc(100vw - 32px); z-index:10000; /* 다크 모드 단추(9998) 위 */ background:#16181c; color:#e8e8e8; border-radius:12px; padding:12px 16px 14px; box-shadow:0 8px 28px rgba(0,0,0,.5); text-shadow:none; font-size:.9rem; }
+  #srCbgBox[hidden] { display:none; }
+  #srCbgBox .cb-h { display:flex; align-items:center; gap:8px; margin-bottom:6px; } #srCbgBox .cb-h b { flex:1; font-size:1.05rem; }
+  #srCbgBox .cb-x { background:none; border:0; color:#bbb; font-size:1.3rem; line-height:1; padding:2px 4px; cursor:pointer; }
+  #srCbgBox .cb-lead { font-size:.8rem; line-height:1.45; color:#c8ccd4; margin:0 0 4px; }
+  #srCbgBox .cb-r { border-top:1px solid #2a2d33; padding:8px 0 6px; } #srCbgBox .cb-r.off { opacity:.45; }
+  #srCbgBox .cb-t { display:flex; justify-content:space-between; font-weight:600; }
+  #srCbgBox .cb-d { color:#9aa0ab; font-size:.74rem; line-height:1.4; word-break:keep-all; }
+  #srCbgBox input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:999px; margin:9px 0 6px; outline:none; cursor:pointer;
+    background:linear-gradient(#4c84f0, #4c84f0) 0 / var(--p, 50%) 100% no-repeat, #3a3e46; }
+  #srCbgBox input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:18px; height:18px; border-radius:50%; background:#4c84f0; border:3px solid #fff; }
+  #srCbgBox input[type=range]::-moz-range-thumb { width:13px; height:13px; border-radius:50%; background:#4c84f0; border:3px solid #fff; }
+  #srCbgBox .cb-f { display:flex; gap:6px; align-items:center; margin-top:8px; } #srCbgBox .cb-f .cb-m { flex:1; font-size:.78rem; color:#8fd19e; text-align:right; }
+  @media (max-width:576px), (orientation:landscape) and (max-height:500px) and (pointer:coarse) {
+    #srCbgBox { left:0; right:0; top:auto; bottom:0; width:auto; max-width:none; border-radius:14px 14px 0 0; padding:10px 14px calc(12px + env(safe-area-inset-bottom)); }
+    #srCbgBox .cb-lead { display:none; } /* 폰: 뒤 화면이 더 보이게 */
+  }
+  @media (orientation:landscape) and (max-height:500px) and (pointer:coarse) { #srCbgBox { left:auto; right:10px; width:340px; top:8px; bottom:auto; border-radius:12px; } #srCbgBox .cb-d { display:none; } } /* 폰 가로: 설명을 빼 스크롤 없이 */
+  @media (orientation:landscape) and (max-height:500px) and (pointer:coarse) {
+    :root { --sr-hw:110px; }
+    .sr-cover { flex-basis:var(--sr-hw); width:var(--sr-hw); }
+    .sr-tbl { gap:3px 10px; font-size:.84rem; }
+    .sr-tbl dt { padding-top:1px; }
+    .sr-actions { flex:0 1 auto; margin:2px 0 0; }
+    .sr-hm { flex:1 1 0; min-width:0; margin:2px 0 0; flex-wrap:nowrap; white-space:nowrap; } /* 출처는 단추 옆 한 줄 — 길면 날짜 쪽을 … 으로(다시 가져오기는 그대로) */
+    .sr-hm > span:not(.sr-hm-dot) { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+    .sr-hm > b, .sr-hm > a { flex:0 0 auto; }
+    .sr-hm.is-bad { flex-wrap:wrap; white-space:normal; } .sr-hm.is-bad > span:not(.sr-hm-dot) { overflow:visible; } .sr-hm.is-bad > .sr-hm-dot { flex:0 0 auto; } /* ★ (2026-12-19 11:32 검토) 못 가져온 이유 줄은 … 으로 자르지 않고 줄바꿈(폰 가로에서 '히토미에 없…'만 보였고 점이 눌려 보였음) */
+  }
+  @media (max-width:576px), (orientation:landscape) and (max-height:500px) and (pointer:coarse) {
+    .sr-tbl .chip { padding:1px 7px; font-size:.78rem; } /* 폰: 표 안 칩 조금 작게(줄 높이 ↓) */
+  }
+  /* ★ (2026-12-19 01:00, 펜닐 요청 '폴더 열기·정보 편집·정보 가져오기가 태그 아래 왼쪽 끝이라 거슬림' → 시안 A '값 칸 시작선에 맞춤' 고름)
+     폰 세로(표지 옆 단추) 밖: 단추 줄을 작가·그룹·태그 값(칩)이 시작하는 세로선에 맞춤. 그 선은 항목 이름 폭(언어별로 다름)에 따라 정해져 아래 스크립트가 재서 --sr-ddx 로 줌(없으면 예전처럼 왼쪽 끝) */
+  @media (min-width:577px) { .sr-actions { padding-left:var(--sr-ddx, 0px); } }
+</style>
 <?php endif; ?>
 <?php if (function_exists('mc_icons_script')) echo mc_icons_script(); /* ★ (2026-11-05 23:15) 아이콘 변환을 본문보다 먼저 시작 — 예전 이모지가 잠깐 보였다가 바뀌던 것(페이지 끝의 같은 스크립트는 다시 실행되지 않음) */ ?>
 </head>
-<body<?php if ($sr_cbg !== 'off') echo ' class="sr-cbg-' . $sr_cbg . '"'; /* ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 */ ?>>
+<body<?php if ($sr_cbg !== 'off') echo ' class="sr-cbg-' . $sr_cbg . '" style="' . htmlspecialchars($sr_cbg_st, ENT_QUOTES) . '"'; /* ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 · ★ (2026-12-18 00:29) 배경 조정 값 */ ?>>
 <div class="lib-wrap<?php if ($sr_cbg === 'full') echo ' dark-mode'; /* ★ (2026-12-15 16:41) 위아래 전체 폭 = 본문 칸 전체를 다크 규칙으로 */ ?>">
-<?php if ($sr_cbg === 'full'): ?><div class="sr-cbgp" aria-hidden="true"><i></i></div><?php endif; // ★ (2026-12-15 16:41) 본문 칸 밖 → 안 맨 앞으로 옮김 ?>
+<?php if ($sr_cbg === 'full'): ?><div class="sr-cbgp" aria-hidden="true"><i></i></div><b class="sr-cbgmk" aria-hidden="true"></b><?php endif; /* ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼) 어두운 막 — 그림 층 바로 위 */ // ★ (2026-12-15 16:41) 본문 칸 밖 → 안 맨 앞으로 옮김 ?>
 <?php if ($db && $series): ?><div class="sr-fix<?php if ($sr_cbg === 'top') echo ' dark-mode'; /* ★ (2026-12-15 16:41) 위쪽 전체 폭 = 고정 칸만 다크 규칙으로 */ ?>"><?php endif; // ★ (2026-11-19 08:08, 펜닐 요청 — fix235) 위 단추 줄 + 상세 정보를 위에 고정(아래 목록만 스크롤) ?>
-<?php if ($sr_cbg !== 'off'): ?><div class="sr-cbg" aria-hidden="true"><i></i></div><?php endif; // ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 ?>
+<?php if ($sr_cbg !== 'off'): ?><div class="sr-cbg" aria-hidden="true"><i></i></div><?php if ($sr_cbg === 'full') echo '<b class="sr-cbgmk" aria-hidden="true"></b>'; ?><?php endif; // ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 ?>
   <div class="lib-top">
     <a id="libBack" class="btn btn-sm btn-outline-secondary" href="browse.php<?php echo $bidx_query; /* ★ (2026-11-12 23:11 fix132) 기본 = 서재(들어온 목록을 알면 mc_up_back_js 가 그 목록으로 바꿈) */ ?>">← <?php echo __h('fav_shelf_back'); ?></a>
     <a class="btn btn-sm btn-outline-secondary" href="browse.php<?php echo $bidx_query; ?>"><?php echo mc_lib_glyph_svg(16, ' style="vertical-align:-3px"'); /* ★ (2026-11-20 11:04 fix246) 서재 아이콘 = 우드톤 책장 / ★ (11:22 fix247) 바탕 없이 책 그림만 */ ?> <?php echo __h('lib_browse'); ?></a><?php // ★ (2026-11-04 00:29) 서재 아이콘(다른 화면과 같게, 예전 🔎) / ★ (2026-11-04 09:40) 📚 이모지는 다른 그림(세로줄 넷)으로 바뀌어 browse 서재 제목과 같은 '꽂힌 책' 선 그림으로 ?>
     <span class="spacer"></span>
+    <?php if ($is_admin && $sr_cbg !== 'off' && $db && $series): ?><button type="button" class="btn btn-sm btn-outline-secondary" id="srCbgBtn"><?php echo __h('lib_cbg_btn'); ?></button><?php endif; // ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼) 관리자만 ?>
   </div>
 
 <?php if (!$db): ?>
@@ -535,6 +719,16 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     <div class="sr-cover"><img id="srCover" src="<?php echo h($cover); ?>" alt="" onerror="this.style.visibility='hidden'"></div>
     <div class="sr-info">
       <h1 id="srName"><?php echo h($series['name']); ?><?php if ($series['status'] !== '' && isset($status_label[$series['status']])): ?><span class="sr-status <?php echo h($series['status']); ?>"><?php echo h($status_label[$series['status']]); ?></span><?php endif; ?></h1>
+      <?php
+        // ★ (2026-12-17 11:17) 히토미 값 — 넣기로 한 항목만(skip 에 든 항목·확인 필요 상태는 안 보임)
+        $__hm = ($hm_row && $hm_row['state'] === 'ok') ? $hm_row['data'] : [];
+        $__hs = $hm_row ? $hm_row['skip'] : [];
+        $__hmv = function ($f, $k) use ($__hm, $__hs) { return in_array($f, $__hs, true) ? [] : (array)($__hm[$k] ?? []); };
+        // ★ (2026-12-18 16:36, 펜닐 요청 '작가·그룹·태그 말곤 쓸 만한 게 없음 — 히토미 작품은 모든 화면에서 빼기') 히토미 작품이면 장르·원작·언어·캐릭터 줄을 안 그림(일반 책·소설·그 밖 작품은 그대로)
+        $__hmw = $hm_row && in_array($hm_row['state'], ['ok', 'check'], true) && (int)$hm_row['gid'] > 0;
+        $__jt = in_array('jtitle', $__hs, true) ? '' : trim((string)($__hm['jtitle'] ?? ''));
+      ?>
+      <?php if ($__jt !== '' && $__jt !== $series['name']): ?><div class="sr-jt" lang="ja"><?php echo h($__jt); ?></div><?php endif; ?>
       <div class="sr-meta"><?php echo __h('lib_vol_count', count($vols)); ?> · <?php echo __h('lib_read_count', $read_count, count($vols)); ?></div>
       <?php if ($sr_pickable): ?><div class="sr-pick" id="srPick" hidden><span class="sr-pick-l"><?php echo __h('lib_pick_sel'); ?></span> <b class="sr-pick-nm"></b> <span class="sr-pick-hint">· <?php echo __h('lib_pick_hint'); ?></span></div><?php endif; ?>
       <?php
@@ -544,22 +738,66 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
         $__chip_scope = (is_string($__ss) && $__ss !== 'all' && $__ss !== (string)(int)$bidx) ? '&amp;scope=all' : '';
       ?>
       <dl class="sr-tbl"><?php // ★ (2026-11-12 21:22 시안 10 · fix131) 라벨:값 표 — 값은 종전 칩 그대로(누르면 서재에서 같은 작가·태그 찾기), 빈 칸은 줄을 만들지 않음 / ★ (2026-11-12 23:12 fix132) 파일 줄 뺌 ?>
-      <?php foreach (['author' => 'lib_author', 'group' => 'lib_group', 'genre' => 'lib_genre', 'tag' => 'lib_tag'] as $kind => $lk): if (empty($terms[$kind])) continue; ?>
-        <dt><?php echo __h($lk); ?></dt>
-        <dd><?php foreach ($terms[$kind] as $t): ?><a class="chip chip-<?php echo $kind; ?>" href="browse.php?<?php echo $kind; ?>=<?php echo (int)$t['id']; ?>&amp;bidx=<?php echo (int)$bidx; ?><?php echo $__chip_scope; ?>"><?php echo h($t['name']); ?></a><?php endforeach; ?></dd>
+      <?php // ★ (2026-12-17 20:20, 펜닐 요청 '정보 위치 고정') 차례: 짧은 것(작가·그룹·장르·원작·언어·책 정보) 먼저, 길어지는 캐릭터·태그는 맨 아래 — 태그 수에 따라 위 항목 자리가 바뀌지 않게
+        $__trow = function ($kind, $lk) use ($terms, $bidx, $__chip_scope) { if (empty($terms[$kind])) return; $__kp = in_array($kind, ['author', 'group', 'tag'], true) ? 'sr-k' : ''; /* ★ (2026-12-18 16:29) 폰 세로는 작가·그룹·태그만(sr-k) */ ?>
+        <dt<?php if ($__kp) echo ' class="sr-k"'; ?>><?php echo __h($lk); ?></dt>
+        <dd<?php $__dc = trim($__kp . (($kind === 'tag' && count($terms[$kind]) > 1) ? ' sr-tags' : '')); if ($__dc !== '') echo ' class="' . $__dc . '"'; /* ★ (2026-12-18 13:59) 개수(6개) → 줄 수로(js/mc-tagclamp.js) */ ?>><?php foreach ($terms[$kind] as $t): ?><a class="chip chip-<?php echo $kind; ?>" href="browse.php?<?php echo $kind; ?>=<?php echo (int)$t['id']; ?>&amp;bidx=<?php echo (int)$bidx; ?><?php echo $__chip_scope; ?>"><?php echo mc_lib_tag_h($t['name']); /* ★ (2026-12-18 16:04) ♀·♂ 그림 */ ?></a><?php endforeach; ?><?php
+          // ★ (2026-12-17 22:12, 펜닐 요청 '태그가 공간을 많이 먹음 — 상세는 다 나오게, 폰 세로는 몇 개 + 요약') 폰 세로(576px 이하)만 6개 + [+N] — 누르면 그 자리에서 전부(CSS·아래 스크립트)
+          if ($kind === 'tag' && count($terms[$kind]) > 1) echo '<button type="button" class="chip chip-tag sr-tmore" aria-expanded="false">+</button>'; // ★ (2026-12-18 13:59) 숫자·보이기는 js/mc-tagclamp.js ?></dd>
+      <?php };
+        $__hrow = function ($__f, $__k, $__lk, $__cc) use ($__hmv) { $__l = $__hmv($__f, $__k); if (!$__l) return; ?>
+        <dt><?php echo __h($__lk); ?></dt>
+        <dd><?php foreach (array_slice($__l, 0, 20) as $__n): ?><span class="chip <?php echo $__cc; ?>"><?php echo h($__n); ?></span><?php endforeach; ?></dd>
+      <?php };
+        foreach (['author' => 'lib_author', 'group' => 'lib_group', 'genre' => 'lib_genre'] as $kind => $lk) { if ($kind === 'genre' && $__hmw) continue; $__trow($kind, $lk); }
+        if (!$__hmw) $__hrow('parody', 'parodies', 'lib_hm_parody', 'chip-par'); ?>
+      <?php if (!$__hmw && !in_array('lang', $__hs, true) && !empty($__hm['lang'])): ?>
+        <dt><?php echo __h('lib_hm_lang'); ?></dt>
+        <dd><span class="chip chip-lang"><?php echo h(mc_hm_lang_label($__hm['lang'])); ?></span></dd>
+      <?php endif; ?>
+      <?php
+        // ★ (2026-12-17 13:18) 책 정보 — 그림·옮긴이(이름), 출판사·출간·ISBN(글) · 넣기로 한 항목만
+        $__bk = ($bk_row && !empty($bk_row['data']['src'])) ? $bk_row['data'] : []; // 넣은 적이 있으면(다시 가져오는 중·카카오 쉬는 중에도) 넣은 값 그대로
+        $__bs = $bk_row ? $bk_row['skip'] : [];
+        foreach (['ill' => 'lib_bk_ill', 'trl' => 'lib_bk_trl', 'pub' => 'lib_bk_pub', 'date' => 'lib_bk_date', 'isbn' => 'lib_bk_isbn'] as $__f => $__lk):
+          if (in_array($__f, $__bs, true)) continue;
+          $__v = $__bk[$__f] ?? '';
+          if ($__v === '' || $__v === [] || $__v === null) continue; ?>
+        <dt><?php echo __h($__lk); ?></dt>
+        <dd><?php if (is_array($__v)): foreach (array_slice($__v, 0, 10) as $__n): ?><span class="chip chip-bkp"><?php echo h($__n); ?></span><?php endforeach; else: ?><span class="sr-bkv"><?php echo h((string)$__v); ?></span><?php endif; ?></dd>
       <?php endforeach; ?>
+      <?php if (!$__hmw) $__hrow('character', 'characters', 'lib_hm_character', 'chip-chr'); $__trow('tag', 'lib_tag'); ?>
       </dl>
       <?php if (trim($series['description']) !== ''): ?><div class="sr-desc"><?php echo h($series['description']); ?></div><?php endif; ?>
       <div class="sr-actions">
         <?php if ($sr_pickable): ?><a id="srPickOpen" class="btn btn-success btn-sm" href="#" hidden></a><?php endif; ?>
         <?php /* ★ (2026-11-13 00:03, 펜닐 요청 — fix133) '이어보기'·'처음부터' 단추 뺌 — 뷰어 설정 '이어보기'를 꺼도 여기서 열면 이어 봤음(서재 기록의 쪽을 주소에 붙였음). 이제 어느 쪽부터 열지는 뷰어 설정대로 */ ?>
         <?php if ($first): ?>
-          <a id="srFolder" class="btn btn-outline-secondary btn-sm" href="index.php?dir=<?php echo encode_url($first['folder']); ?>&amp;bidx=<?php echo (int)$first['bidx']; ?>">📁 <?php echo __h('lib_open_folder'); ?></a>
+          <a id="srFolder" class="btn btn-outline-secondary btn-sm" href="index.php?dir=<?php echo encode_url($first['folder']); ?>&amp;bidx=<?php echo (int)$first['bidx']; ?>">📁 <span class="sr-bl"><?php echo __h('lib_open_folder'); ?></span><span class="sr-bs"><?php echo __h('lib_open_folder_s'); ?></span></a>
         <?php endif; ?>
         <?php if ($is_admin): ?>
-          <button type="button" class="btn btn-outline-dark btn-sm" id="srEditBtn">✏️ <?php echo __h('lib_edit'); ?></button>
+          <button type="button" class="btn btn-outline-dark btn-sm" id="srEditBtn">✏️ <span class="sr-bl"><?php echo __h('lib_edit'); ?></span><span class="sr-bs"><?php echo __h('lib_edit_s'); ?></span></button>
+          <?php if ($hm_cfg['on'] || $bk_on): ?><button type="button" class="btn btn-outline-primary btn-sm" id="srHmBtn" data-which="<?php echo $bk_which; ?>">📥 <span class="sr-bl"><?php echo __h('lib_hm_btn'); ?></span><span class="sr-bs"><?php echo __h('lib_hm_btn_s'); ?></span></button><?php endif; // ★ (2026-12-17 11:17) 히토미 정보 가져오기 · ★ (13:18) 일반 책이면 책 창 ?>
         <?php endif; ?>
       </div>
+      <?php // ★ (2026-12-18 16:29, 펜닐 요청 '불필요한 것 다 빼줘 — 정보 출처 줄 제거') 평소(가져옴) 출처 줄은 뺌 — 확인이 필요할 때(쪽수 다름·책 고르기)만 그 줄을 남김(다시 가져오기는 [정보 가져오기] 단추로)
+      if ($is_admin && $hm_cfg['on'] && $hm_row && $hm_row['state'] === 'check' && (int)$hm_row['gid'] > 0): // ★ (2026-12-17) 출처 줄(관리자만) ?>
+        <div class="sr-hm<?php echo $hm_row['state'] === 'check' ? ' is-check' : ''; ?>"><span class="sr-hm-dot"></span><b><?php echo __h('lib_hm_src'); ?></b>
+          <span><?php echo __h('lib_hm_src_line', (int)$hm_row['gid'], date('Y-m-d H:i', (int)$hm_row['fetched_at'])); ?><?php if ($hm_row['state'] === 'check') echo ' · ' . __h('lib_hm_check'); ?></span>
+          <a class="sr-hm-re" data-hm-open="1"><?php echo __h($hm_row['state'] === 'check' ? 'lib_hm_check_open' : 'lib_hm_refetch'); ?></a></div>
+      <?php elseif ($is_admin && $hm_cfg['on'] && $hm_row && in_array($hm_row['state'], ['gone', 'fail'], true) && (int)$hm_row['gid'] > 0): // ★ (2026-12-19 11:24, 펜닐 요청 '진행 상황 헷갈리지 않게 · 못 찾은 건 작품 상세에 이유') 못 가져온 이유(관리자만) — 히토미에 없음(404)·실패(이유·다음 자동 시도)
+        $__isg = $hm_row['state'] === 'gone'; ?>
+        <div class="sr-hm is-bad"><span class="sr-hm-dot"></span><b><?php echo __h('lib_hm_why_lbl'); ?></b>
+          <span><?php echo $__isg ? __h('lib_hm_why_gone', (int)$hm_row['gid'], date('Y-m-d H:i', (int)$hm_row['fetched_at'])) : __h('lib_hm_why_fail', (int)$hm_row['gid'], (string)$hm_row['err'] !== '' ? (string)$hm_row['err'] : '?', date('Y-m-d H:i', (int)$hm_row['next_at'])); ?></span>
+          <a class="sr-hm-re" data-hm-open="1"><?php echo __h($__isg ? 'lib_hm_why_find' : 'lib_hm_refetch'); ?></a></div>
+      <?php elseif ($is_admin && $bk_on && $bk_which === 'bk' && $bk_row && $bk_row['state'] === 'pick'): // ★ (2026-12-17 13:18) 책 정보 출처 줄(관리자만) · ★ (2026-12-18 16:29) 고르기가 필요할 때만 ?>
+        <div class="sr-hm<?php echo $bk_row['state'] === 'pick' ? ' is-check' : ''; ?>"><span class="sr-hm-dot"></span><b><?php echo __h('lib_hm_src'); ?></b>
+          <span><?php
+            if ($bk_row['state'] === 'pick') echo __h('lib_bk_pick_line');
+            else echo h(($bk_row['src'] === 'epub' ? __('lib_bk_src_epub') : __('lib_bk_src_kakao')) . ((string)$bk_row['isbn'] !== '' ? ' · ISBN ' . $bk_row['isbn'] : '')) . ' · ' . __h('lib_bk_src_when', date('Y-m-d H:i', (int)$bk_row['fetched_at']));
+          ?></span>
+          <a class="sr-hm-re" data-bk-open="1"><?php echo __h($bk_row['state'] === 'pick' ? 'lib_bk_pick_open' : 'lib_hm_refetch'); ?></a></div>
+      <?php endif; ?>
     </div>
   </div>
 </div><?php /* fix235 .sr-fix 끝 */ ?>
@@ -571,9 +809,27 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
   var cov = document.getElementById('srCover'), de = document.documentElement; if (!cov) return;
   // ★ (2026-12-15 16:41, 펜닐 제보 — 표지보다 많이 흐림) 먼저 지금 썸네일로 바로 깔고, 같은 주소 + &bg=1(배경용 큰 그림, 긴 변 1200)을 받으면 바꿔 끼움(흐림 없이 — html[data-cbg-hi]).
   //   그사이 권을 바꿨거나 큰 그림을 못 만들어 썸네일이 왔으면(긴 변 500 미만) 그대로 둠
-  var seq = 0;
+  var seq = 0, natH = 0, natW = 0;
+  // ★ (2026-12-20 12:32, 펜닐 제보 '첫 그림이 작은 가로 그림(약 640×478)인 작품 — 상세 배경이 확대돼 흐림') 넓은 화면에서 배경용 그림 높이 × 1.5 가 화면 높이보다 작으면 그만큼만 키움(위 CSS html[data-cbg-small])
+  var wideQ = window.matchMedia ? window.matchMedia('(min-aspect-ratio: 1/1)') : null;
+  // ★ (2026-12-20 13:27, 펜닐 제보 '폰 세로는 확대돼 흐리고 PC 는 좀 줄어듦 — PC/모바일·가로/세로·해상도에 맞게, 선명도는 떨어지지 않게')
+  //   선명도 기준 = 기기 화소(CSS 크기 × 화면 배율)로 원본을 몇 배까지 늘리나 — 2배까지. PC(배율 1.5 미만)는 1로 봐서 CSS 크기 2배까지(종전 1.5배 → 조금 더 크게),
+  //   폰·태블릿(배율 2~3)은 기기 화소 3배까지(폰 = CSS 1배, 태블릿 = CSS 1.5배 — 폰 세로에서 기기 화소 4~5배로 늘던 작은 그림만, 큰 그림은 그대로). 원래 그리는 크기(넓은 화면 = 화면 높이, 세로 화면 = 화면을 덮는 크기)가
+  //   이 한도보다 크면 한도까지만 — 큰 그림은 종전 그대로
+  function small() {
+    var h = de.clientHeight, w = de.clientWidth, wide = !!(wideQ && wideQ.matches), dpr = window.devicePixelRatio || 1;
+    var eff = dpr < 1.5 ? 1 : Math.min(dpr, 3), smax = eff < 1.5 ? 2 : Math.max(1, 3 / eff), want = 0, cap = 0; // PC: CSS 2배까지 / 폰·태블릿: 기기 화소 3배(배율 3 폰 = CSS 1배, 배율 2 태블릿 = CSS 1.5배)까지 — 더 줄이면 큰 그림(긴 변 1200)까지 작아졌음(시험)
+    if (natH > 0 && natW > 0) {
+      var ar = natW / natH;
+      want = wide ? h : Math.max(w, h * ar) / ar; // 원래 그리는 그림 높이(CSS) — 넓은 화면: 화면 높이 / 세로 화면: 화면을 덮는 크기
+      cap = Math.round(natH * smax);
+    }
+    if (cap > 0 && cap < want - 1) { de.style.setProperty('--cbg-ih', cap + 'px'); de.setAttribute('data-cbg-small', '1'); }
+    else { de.style.removeProperty('--cbg-ih'); de.removeAttribute('data-cbg-small'); }
+  }
   function img() {
     var u = cov.getAttribute('src') || '', ok = !!u && cov.style.visibility !== 'hidden', my = ++seq;
+    natH = 0; natW = 0; small();
     de.style.setProperty('--cbg-img', ok ? 'url(' + JSON.stringify(cov.src) + ')' : 'none');
     de.removeAttribute('data-cbg-hi');
     if (!ok || !/thumb\.php\?/.test(cov.src)) return;
@@ -583,10 +839,11 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
       if (im.naturalWidth > 0 && im.naturalHeight > 0) de.style.setProperty('--cbg-ar', String(im.naturalWidth / im.naturalHeight)); // ★ (2026-12-15 20:29) 넓은 화면에서 그림 폭 = 화면 높이 × 이 비율(썸네일을 못 받아도 비율은 같음)
       if (Math.max(im.naturalWidth, im.naturalHeight) < 500) return;
       de.style.setProperty('--cbg-img', 'url(' + JSON.stringify(big) + ')'); de.setAttribute('data-cbg-hi', '1');
+      natH = im.naturalHeight; natW = im.naturalWidth; small();
     };
     im.src = big;
   }
-  function size() { de.style.setProperty('--cbg-w', de.clientWidth + 'px'); de.style.setProperty('--cbg-h', de.clientHeight + 'px'); cut(); }
+  function size() { de.style.setProperty('--cbg-w', de.clientWidth + 'px'); de.style.setProperty('--cbg-h', de.clientHeight + 'px'); cut(); small(); }
   // ★ (2026-12-15 20:47) 위아래 전체 폭: 고정 칸 그림 층 아래 끝을 화면 픽셀 경계로 내림(배율 1.25 등에서 반 픽셀 섞임 줄 방지) — 고정 칸 크기가 바뀌면 다시
   var fx = document.body.classList.contains('sr-cbg-full') ? document.querySelector('.sr-fix') : null;
   function cut() { if (!fx) return; var b = fx.getBoundingClientRect().bottom, r = window.devicePixelRatio || 1, sn = Math.floor(b * r + 0.001) / r; de.style.setProperty('--cbg-cut', Math.max(0, b - sn).toFixed(3) + 'px'); de.style.setProperty('--cbg-hb', b.toFixed(3) + 'px'); /* ★ (2026-12-15 21:45 · 21:50) 고정 칸 아래 끝(실제 값) — 위 화면 기준 요소는 여기서 2px 더 길게, 정확한 끝은 clip-path(--cbg-cut)가 자름(요소 끝과 자르는 선이 겹치면 배율 1.25 경계에 줄이 생겼음) */ }
@@ -661,12 +918,15 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
       $t .= ' · 📁 <span class="mc-noico">' . h($v['folder'] === '' ? '/' : $v['folder']) . '</span>'; // ★ (2026-10-29) 목록 보기 아래 줄: 실제 파일명 · 쪽수 · 폴더 경로(사본이 아니어도)
       return $t;
   };
+  // ★ (2026-12-19 02:42, 펜닐 요청 — 시안 1) 권마다 제목이 다를 때만(히토미 작품을 묶은 것 등) 고른 권 제목을 위 제목으로 — 모두 같은 제목('원피스 01·02')이면 작품 이름 그대로(번역 이름 등이 영어 파일 이름으로 바뀌지 않게)
+  $__vt = []; foreach ($vols as $__v) foreach ($__v['_copies'] as $__c) $__vt[mc_lib_name_key(mc_lib_file_title($__c, true))] = 1; // ★ (2026-12-19 03:04, 펜닐 제보 '도서를 눌러도 제목이 안 바뀜 · 1권이 대표여야') 끝 숫자까지 든 제목으로
+  $__vt_on = count($__vt) > 1;
   foreach ($vols as $i => $v):
       $name = $vol_name($v);
       $url = mc_lib_view_url((int)$v['bidx'], $v['path']); // ★ (2026-11-13 00:03 fix133) 서재 기록의 쪽(#imageN)을 붙이지 않음 — 뷰어 설정 '이어보기'를 꺼도 이어 봤던 것. 켜져 있으면 뷰어가 자기 기록으로 이어 봄
       $ncopy = count($v['_copies']);
   ?>
-    <a class="vol" data-i="<?php echo (int)$i; ?>" data-j="0" href="<?php echo h($url); ?>" title="<?php echo h($v['filename']); ?>" data-dir="index.php?dir=<?php echo encode_url($v['folder']); ?>&amp;bidx=<?php echo (int)$v['bidx']; ?>">
+    <a class="vol" data-i="<?php echo (int)$i; ?>" data-j="0" data-t="<?php echo $__vt_on ? h(mc_lib_file_title($v, true)) : ''; /* ★ (2026-12-19 02:42, 펜닐 요청 — 시안 1) 이 권 제목(고르면 위 제목이 이걸로) */ ?>" href="<?php echo h($url); ?>" title="<?php echo h($v['filename']); ?>" data-dir="index.php?dir=<?php echo encode_url($v['folder']); ?>&amp;bidx=<?php echo (int)$v['bidx']; ?>">
       <div class="vol-cover">
         <img src="<?php echo h(mc_lib_thumb_url((int)$v['bidx'], $v['path'])); ?>" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
         <?php if ($v['_fin']): ?><span class="vol-fin" title="<?php echo __h('lib_finished'); ?>">✓</span><?php endif; ?>
@@ -681,7 +941,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
       </div>
     </a>
     <?php foreach (array_slice($v['_copies'], 1) as $j => $c): // 같은 책의 다른 사본 — '사본도 보기'를 켰을 때만 보임 ?>
-    <a class="vol vol-copy" data-i="<?php echo (int)$i; ?>" data-j="<?php echo (int)$j + 1; ?>" href="<?php echo h(mc_lib_view_url((int)$c['bidx'], $c['path'])); ?>" title="<?php echo h($c['filename']); ?>" data-dir="index.php?dir=<?php echo encode_url($c['folder']); ?>&amp;bidx=<?php echo (int)$c['bidx']; ?>">
+    <a class="vol vol-copy" data-i="<?php echo (int)$i; ?>" data-j="<?php echo (int)$j + 1; ?>" data-t="<?php echo $__vt_on ? h(mc_lib_file_title($c, true)) : ''; ?>" href="<?php echo h(mc_lib_view_url((int)$c['bidx'], $c['path'])); ?>" title="<?php echo h($c['filename']); ?>" data-dir="index.php?dir=<?php echo encode_url($c['folder']); ?>&amp;bidx=<?php echo (int)$c['bidx']; ?>">
       <div class="vol-cover">
         <img src="<?php echo h(mc_lib_thumb_url((int)$c['bidx'], $c['path'])); ?>" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
         <span class="vol-tl"><span class="vol-copytag"><?php echo __h('lib_dup_copy'); ?></span></span>
@@ -697,14 +957,10 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
   </div>
   <?php if ($same): ?>
   <div class="sr-same"><?php // ★ (2026-11-12 21:22 시안 10 · fix131) 같은 작가(없으면 같은 그룹)의 다른 작품 — 볼 수 있는 것만 12개 ?>
-    <h2><?php echo __h('lib_same_author'); ?></h2>
-    <div class="sr-same-row">
-    <?php foreach ($same as $s): ?>
-      <a class="sr-same-it" href="series.php?sid=<?php echo (int)$s['id']; ?>&amp;bidx=<?php echo (int)$s['bidx']; ?>" title="<?php echo h($s['name']); ?>">
-        <div class="vol-cover"><img src="<?php echo h(mc_lib_thumb_url((int)$s['bidx'], $s['path'])); ?>" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'"><?php if (!empty($sr_fav_sids[(int)$s['id']])) echo $sr_favm; /* fix222 */ ?></div>
-        <div class="sr-same-nm"><?php echo h($s['name']); ?></div>
-      </a>
-    <?php endforeach; ?>
+    <h2><?php echo __h('lib_same_author'); ?> <span class="sr-same-n">(<?php echo number_format($sr_same_total); /* ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 볼 수 있는 전체 개수 */ ?>)</span></h2>
+    <div class="sr-same-row" id="srSameRow">
+    <?php foreach ($same as $s) echo $sr_same_card($s); ?>
+    <?php if ($sr_same_total > 60): ?><button type="button" class="sr-same-more" id="srSameMore" data-seed="<?php echo (int)$sr_same_seed; ?>" data-off="60" data-total="<?php echo (int)$sr_same_total; ?>"><span><?php echo __h('lib_same_more', number_format(min(60, $sr_same_total - 60))); ?></span></button><?php endif; ?>
     </div>
   </div>
   <?php endif; ?>
@@ -714,6 +970,8 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
 <button id="scrollTopBtn" title="<?php echo __h('ui_scroll_top'); ?>" style="display:none;">▲</button>
 
 <?php if ($series && $is_admin) { $vols = $all_vols; require __DIR__ . '/library_edit_form.php'; } // 편집 창은 사본 포함 전체 파일 ?>
+<?php if ($series && $is_admin && $hm_cfg['on']) require __DIR__ . '/library_hitomi_form.php'; // ★ (2026-12-17 11:17) 히토미 정보 가져오기 창 ?>
+<?php if ($series && $is_admin && $bk_on) require __DIR__ . '/library_book_form.php'; // ★ (2026-12-17 13:18) 일반 책·소설 정보 가져오기 창 ?>
 
 <script>
 (function () {
@@ -831,6 +1089,9 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     var im = a.querySelector('.vol-cover > img');
     if (cov && im) { cov.style.visibility = ''; cov.setAttribute('src', im.getAttribute('src')); }
     if (fold && a.getAttribute('data-dir')) fold.setAttribute('href', a.getAttribute('data-dir'));
+    // ★ (2026-12-19 02:42, 펜닐 요청 — 시안 1) 위 제목도 고른 권 제목으로(표지처럼). 제목 글자만 바꾸고 상태 표시(연재 중 등)는 그대로
+    var tt = a.getAttribute('data-t'), h1 = document.getElementById('srName');
+    if (tt && h1) { var tn = h1.firstChild; if (tn && tn.nodeType === 3) tn.nodeValue = tt; else h1.insertBefore(document.createTextNode(tt), h1.firstChild); }
     pick.hidden = false; sync();
     try { sessionStorage.setItem(KEY, a.getAttribute('data-i') + ':' + a.getAttribute('data-j')); } catch (e) {}
     if (scroll) { var h = document.querySelector('.sr-head'); if (h && h.getBoundingClientRect().bottom < 80) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
@@ -843,6 +1104,11 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     ev.preventDefault(); sel(a, false); // ★ (2026-11-18 18:03 fix215) 고를 때 위로 튀지 않음(예전: sel(a, true) — 위 상세가 화면 밖이면 그쪽으로 굴렀음)
   });
   window.mcSrPickSync = sync;
+  // ★ (2026-12-19 03:14, 펜닐 제보 '1권이 대표로 보이는데 눌러 들어가면 다른 권이 먼저 뜸') 고른 권 기억은 뷰어에서 돌아왔을 때·뒤로/앞으로·새로고침 때만 —
+  //   서재·같은 작가 카드 등으로 새로 들어오면 대표(1권)부터. 종전엔 이 탭에서 한 번 고른 권이 다음에 들어올 때도 먼저 떴음(재현)
+  var __nt = ''; try { var __ne = performance.getEntriesByType('navigation')[0]; __nt = __ne ? __ne.type : ''; } catch (e) {}
+  var __back = __nt === 'back_forward' || __nt === 'reload' || /(?:^|\/)(?:[a-z_]*viewer|video_[a-z0-9]+)\.php/.test(document.referrer.replace(/^https?:\/\/[^\/]+/, '').split('?')[0]);
+  if (!__back) { try { sessionStorage.removeItem(KEY); } catch (e) {} }
   try { var k = (sessionStorage.getItem(KEY) || '').split(':'); if (k.length === 2) { var a = box.querySelector('.vol[data-i="' + (parseInt(k[0], 10) || 0) + '"][data-j="' + (parseInt(k[1], 10) || 0) + '"]'); if (a) sel(a, false); } } catch (e) {}
 })();
 </script>
@@ -853,8 +1119,94 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
 <?php if (function_exists('mc_up_back_js')) echo mc_up_back_js('libBack', 'L'); /* ★ (2026-11-12 23:11 fix132) ← = 처음 들어온 목록(서재·즐겨찾기·북마크·폴더) */ ?>
 <?php if (function_exists('mc_back_origin_list_js')) echo mc_back_origin_list_js(); /* ★ (2026-11-05) 뷰어 뒤로가기가 이 화면(주소·스크롤 위치)으로 돌아오게 — function.php */ ?>
 <?php /* ★ (2026-11-12 11:16, 펜닐 요청) 표지를 목록 화면과 같게 — 잘리지 않게 + 흐린 배경(js/mc-thumb-fit.js) */ ?>
+<script src="js/mc-tagclamp.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-tagclamp.js'); ?>"></script>
+<script>
+// ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 같은 작가의 다른 작품 [더 보기] — 다음 60개를 그 자리(단추 앞)에 이어 붙임. 같은 순서(seed)라 겹치지 않음
+(function () {
+    var b = document.getElementById('srSameMore'); if (!b) return;
+    var M = <?php echo json_encode(__('lib_same_more'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    b.addEventListener('click', function () {
+        if (b.disabled) return; b.disabled = true;
+        var off = +b.getAttribute('data-off'), tot = +b.getAttribute('data-total');
+        fetch('series.php?sid=<?php echo (int)$sid; ?>&bidx=<?php echo (int)$bidx; ?>&same_more=1&seed=' + encodeURIComponent(b.getAttribute('data-seed')) + '&off=' + off, { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); }).then(function (j) {
+                if (!j || !j.ok) { b.disabled = false; return; }
+                var t = document.createElement('template'); t.innerHTML = j.html; b.parentNode.insertBefore(t.content, b);
+                b.setAttribute('data-off', j.next);
+                var left = tot - j.next;
+                if (left <= 0) b.remove(); else { b.querySelector('span').textContent = M.replace('%s', Math.min(60, left).toLocaleString()); b.disabled = false; }
+            }).catch(function () { b.disabled = false; });
+    });
+})();
+</script>
+<script>
+// ★ (2026-12-19 01:00, 펜닐 요청 — 시안 A) 단추 줄 시작 = 표의 값 칸 시작선(항목 이름 칸 폭 + 간격) — 표 크기가 바뀌면(창 크기·글꼴) 다시 잼
+(function () {
+    var tbl = document.querySelector('.sr-info > .sr-tbl'), head = document.querySelector('.sr-head');
+    if (!tbl || !head) return;
+    function put() {
+        var dd = null, l = tbl.querySelectorAll(':scope > dd');
+        for (var i = 0; i < l.length; i++) if (l[i].offsetParent) { dd = l[i]; break; }
+        var x = dd ? Math.round(dd.getBoundingClientRect().left - tbl.getBoundingClientRect().left) : 0;
+        if (x > 0 && x < 200) head.style.setProperty('--sr-ddx', x + 'px'); else head.style.removeProperty('--sr-ddx');
+    }
+    put();
+    if (window.ResizeObserver) new ResizeObserver(put).observe(tbl); else window.addEventListener('resize', put);
+})();
+// ★ (2026-12-18 13:59, 펜닐 요청 '태그 줄 알아서') 태그 줄 수 — 폰 가로 1줄 · 그 밖(폰 세로·태블릿·PC) 2줄, 넘치면 [+N]
+if (window.mcTagClamp) mcTagClamp.rule('.sr-tags', { item: 'a.chip', btn: '.sr-tmore', open: 'sr-open', lines: function () { return mcTagClamp.phoneLand() || (window.matchMedia && matchMedia('(max-width:576px)').matches) ? 1 : 2; } }); // ★ (2026-12-18 16:29) 폰 세로도 1줄
+// ★ (2026-12-17 22:12) 폰 세로 태그 [+N] — 누르면 그 자리에서 전부(다시 접지 않음)
+document.addEventListener('click', function (e) { var b = e.target && e.target.closest ? e.target.closest('.sr-tmore') : null; if (!b) return; var d = b.parentNode; d.classList.add('sr-open'); b.setAttribute('aria-expanded', 'true'); });
+</script>
 <script src="js/mc-thumb-fit.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-thumb-fit.js'); ?>"></script>
+<script src="js/mc-thumb-retry.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-thumb-retry.js'); /* ★ (2026-12-18 16:56, 펜닐 제보) 썸네일을 못 받으면 자동으로 다시 받기 */ ?>"></script>
 <script src="js/mc-hdots.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-hdots.js'); /* ★ (2026-11-18 08:16 fix192) 같은 작가의 다른 작품 가로 줄(휴대폰) — 스크롤 바 대신 아래 점 */ ?>" data-sel=".sr-same-row"></script>
 <script src="js/mc-seen.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-seen.js'); /* ★ (2026-11-14 18:48 fix161) 서재·즐겨찾기·북마크처럼 권·다른 작품에도 hover·본 항목 회색·돌아온 항목 주황 테두리 */ ?>" data-hold="<?php echo function_exists('get_app_settings') ? (float)max(0, (float)get_app_settings('viewed_mark_seconds', 2)) : 2; ?>"></script>
+<?php if ($is_admin && $sr_cbg !== 'off' && $db && $series): /* ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼) 작품 화면에서 관리자만 — 움직이면 뒤 화면에 바로, [저장]해야 남음(관리자 페이지 설정과 같은 값). 저장해도 닫지 않음 */ ?>
+<div id="srCbgBox" role="dialog" aria-modal="false" aria-labelledby="srCbgT" hidden>
+  <div class="cb-h"><b id="srCbgT"><?php echo __h('lib_cbg_title'); ?></b><button type="button" class="cb-x" data-cb="x" aria-label="<?php echo __h('close'); ?>">&times;</button></div>
+  <p class="cb-lead"><?php echo __h('lib_cbg_lead'); ?></p>
+  <?php foreach ([['op', 'adm_lib_cbg_br', 'adm_lib_cbg_br_d', 100], ['bl', 'adm_lib_cbg_bl', 'adm_lib_cbg_bl_d', 150], ['mk', 'adm_lib_cbg_mk', 'adm_lib_cbg_mk_d', 100]] as $__c): ?>
+  <div class="cb-r<?php if ($__c[0] === 'mk' && $sr_cbg !== 'full') echo ' off'; ?>"><div class="cb-t"><label for="srCbg_<?php echo $__c[0]; ?>" style="margin:0;"><?php echo __h($__c[1]); ?></label><output></output></div>
+    <input type="range" id="srCbg_<?php echo $__c[0]; ?>" min="0" max="<?php echo $__c[3]; ?>" step="5" value="<?php echo (int)$sr_cbg_v[$__c[0]]; ?>"<?php if ($__c[0] === 'mk' && $sr_cbg !== 'full') echo ' disabled'; ?>>
+    <div class="cb-d"><?php echo __h($__c[2]); ?></div></div>
+  <?php endforeach; ?>
+  <div class="cb-f"><button type="button" class="btn btn-sm btn-outline-light" data-cb="def"><?php echo __h('adm_lib_cbg_reset'); ?></button><span class="cb-m" id="srCbgMsg"></span>
+    <button type="button" class="btn btn-sm btn-secondary" data-cb="x"><?php echo __h('cancel'); ?></button><button type="button" class="btn btn-sm btn-primary" data-cb="save"><?php echo __h('save'); ?></button></div>
+</div>
+<script>
+(function () {
+  var box = document.getElementById('srCbgBox'), btn = document.getElementById('srCbgBtn'); if (!box || !btn) return;
+  var K = ['op', 'bl', 'mk'], DEF = { op: 30, bl: 0, mk: 0 }, saved = <?php echo json_encode($sr_cbg_v); ?>, msg = document.getElementById('srCbgMsg'), B = document.body.style;
+  var r = function (k) { return document.getElementById('srCbg_' + k); };
+  function apply() { // series.php 위쪽 PHP($sr_cbg_st)와 같은 계산
+    var op = +r('op').value, bl = +r('bl').value, mk = +r('mk').value;
+    B.setProperty('--cbg-op', op / 100);
+    B.setProperty('--cbg-f', 'brightness(1)' + (bl ? ' blur(' + Math.round(bl / 5 * 10) / 10 + 'px)' : ''));
+    if (bl) B.setProperty('--cbg-bx', Math.ceil(bl / 5 * 2.5) + 'px'); else B.removeProperty('--cbg-bx');
+    B.setProperty('--cbg-mk', mk / 100);
+    K.forEach(function (k) { var e = r(k); e.style.setProperty('--p', (e.value / e.max * 100) + '%'); e.parentNode.querySelector('output').textContent = e.value + '%'; });
+  }
+  function put(v) { K.forEach(function (k) { r(k).value = v[k]; }); apply(); }
+  function close() { put(saved); box.hidden = true; msg.textContent = ''; btn.focus(); } // 취소·닫기 = 저장한 값으로 되돌림
+  btn.addEventListener('click', function () { if (!box.hidden) return close(); put(saved); box.hidden = false; r('op').focus(); });
+  K.forEach(function (k) { r(k).addEventListener('input', function () { msg.textContent = ''; apply(); }); });
+  box.addEventListener('click', function (e) {
+    var a = e.target.closest('[data-cb]'); if (!a) return; a = a.getAttribute('data-cb');
+    if (a === 'x') close();
+    else if (a === 'def') { put(DEF); msg.textContent = ''; }
+    else if (a === 'save') {
+      var f = new FormData(); f.append('csrf_token', <?php echo json_encode($csrf_token); ?>); f.append('action', 'cbg_adj');
+      K.forEach(function (k) { f.append(k, r(k).value); }); msg.textContent = <?php echo json_encode(__('lib_saving')); ?>;
+      fetch('library_api.php', { method: 'POST', body: f, credentials: 'same-origin' }).then(function (x) { return x.json(); }).then(function (j) {
+        if (j && j.success) { saved = j.adj; msg.textContent = '✓ ' + <?php echo json_encode(__('lib_hm_saved')); ?>; } else msg.textContent = (j && j.error) || <?php echo json_encode(__('lib_save_failed')); ?>;
+      }).catch(function () { msg.textContent = <?php echo json_encode(__('lib_save_failed')); ?>; });
+    }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !box.hidden) close(); });
+  apply();
+})();
+</script>
+<?php endif; ?>
 </body>
 </html>

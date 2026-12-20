@@ -53,12 +53,21 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
   .lib-vl-gh strong { font-size:.95rem; }
   .lib-vl-r { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:6px 10px; padding:8px 10px; border-top:1px solid #eef0f3; }
   .lib-vl-cb { width:18px; height:18px; margin:0; }
-  .lib-vl-main { min-width:0; }
+  .lib-vl-main { min-width:0; display:flex; align-items:center; gap:8px; } .lib-vl-tx { min-width:0; flex:1 1 auto; }
+  .lib-vl-th, .lib-addres .lib-ai .lib-vl-th { flex:0 0 34px; width:34px; height:48px; object-fit:cover; border-radius:3px; background:#e9ecef; } /* ★ (2026-12-19 11:35, 펜닐 요청 '썸네일이 있으면 파악하기 편하니깐') 도서 목록·책 추가 썸네일 */
+  .lib-addres .lib-ai .lib-vl-th { flex-basis:30px; width:30px; height:42px; }
+  .dark-mode .lib-vl-th, [data-theme="dark"] .lib-vl-th { background:#2a2d31; }
+  .lib-vl-th { cursor:zoom-in; } /* ★ (2026-12-19 12:40, 펜닐 요청) 크게 보기 */
+  .lib-vl-pv { position:fixed; z-index:10060; width:220px; padding:4px; background:#fff; border-radius:8px; box-shadow:0 8px 28px rgba(0,0,0,.35); pointer-events:none; }
+  .lib-vl-pv[hidden] { display:none !important; }
+  .lib-vl-pv img { display:block; width:100%; height:auto; max-height:min(70vh, 420px); object-fit:contain; border-radius:5px; background:#e9ecef; }
+  .dark-mode .lib-vl-pv, [data-theme="dark"] .lib-vl-pv { background:#222; } .dark-mode .lib-vl-pv img, [data-theme="dark"] .lib-vl-pv img { background:#2a2d31; }
   .lib-vl-fn { font-size:.85rem; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; word-break:break-all; }
   .lib-vl-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:3px; font-size:.75rem; color:#5f6570; }
   .lib-vl-folder { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
   .lib-vl-ctl { display:flex; align-items:center; gap:6px; }
   .lib-vl-place { width:auto; min-width:150px; max-width:240px; height:34px; }
+  .lib-vl-qb { height:34px; padding:0 9px; font-size:.8rem; white-space:nowrap; } /* ★ (2026-12-19 02:42, 펜닐 요청 — 시안 3) 대표로·따로 권으로·N권 중복으로 */
   .lib-vl-undo { width:34px; height:34px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
   .lib-vl-custom { grid-column:2 / -1; display:flex; flex-wrap:wrap; gap:8px; }
   .lib-modal-box .lib-vl-custom label { display:flex; align-items:center; gap:6px; margin:0; font-size:.8rem; color:#5f6570; }
@@ -160,6 +169,7 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
   .lib-vl-arr button:disabled { opacity:.35; cursor:default; }
   .lib-vl-arr button:not(:disabled):hover { background:#eef0f3; }
   .lib-vl-b.is-rep { background:#e6f4ea; color:#137333; }
+  .lib-vl-b.is-wrep { background:#e8f0ff; color:#2f55b8; } .dark-mode .lib-vl-b.is-wrep, [data-theme="dark"] .lib-vl-b.is-wrep { background:#1f2c4a; color:#9db8ff; } /* ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 작품 대표 */
   .lib-vl-b.is-ord { background:#fde7d1; color:#8a4b00; }
   @media (max-width: 576px), (max-height: 480px) {
     .lib-modal { padding:0; }
@@ -247,6 +257,7 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
         $_vl_rows[] = [
             'id' => (int)$v['id'], 'no' => $v['vol_no'] === null ? null : (float)$v['vol_no'], 'label' => (string)$v['vol_label'],
             'fn' => (string)$v['filename'], 'folder' => (string)$v['folder'], 'man' => (int)($v['manual'] ?? 0),
+            'th' => function_exists('mc_lib_thumb_url') ? mc_lib_thumb_url((int)$v['bidx'], (string)$v['path']) : '', // ★ (2026-12-19 11:35, 펜닐 요청 '썸네일이 있으면 파악하기 편하니깐')
             'g' => function_exists('mc_lib_dup_key') ? mc_lib_dup_key($v) : ('id' . (int)$v['id']),
             'gt' => function_exists('mc_lib_vol_title') ? mc_lib_vol_title($v, $_vl_imp) : (string)$v['filename'],
             'so' => function_exists('mc_lib_vol_sort_no') ? min(1e15, mc_lib_vol_sort_no($v, $_vl_imp)) : 0,
@@ -321,10 +332,11 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
   var CSRF = <?php echo json_encode($csrf_token); ?>;
   var BIDX = <?php echo (int)$series['bidx']; ?>;
   var SID = <?php echo (int)$series['id']; ?>;
+  var REP0 = <?php $__rv = (int)($series['rep_vid'] ?? 0); echo ($__rv > 0 && in_array($__rv, array_map('intval', array_column($vols, 'id')), true)) ? $__rv : 0; /* ★ (2026-12-19 03:40 재점검) 대표로 정한 책이 이 작품에서 빠졌으면 0(자동) — 종전엔 창을 열자마자 '작품 대표 바뀜 1건'이 떴음(재현) */ ?>, REP = REP0; // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 작품 대표 권(그 권 책 id, 0 = 1권)
   var T = <?php echo json_encode(['saving' => __('lib_saving'), 'failed' => __('lib_save_failed'), 'need_sel' => __('lib_vl_need_sel'), 'need_name' => __('lib_need_name'),
     'auto_none' => __('lib_auto_none'), 'dirty' => __('lib_unsaved_lost'),
     'add_none' => __('lib_add_none'), 'add_cnt' => __('lib_add_cnt'), 'add_need' => __('lib_add_need'), 'add_all' => __('lib_add_all'), 'searching' => __('lib_add_searching'),
-    'vol' => __('lib_vol_label_num'), 'nonum' => __('lib_vl_nonum'), 'dup' => __('lib_vl_dup'), 'place' => __('lib_vl_place'), 'newvol' => __('lib_vl_newvol'), 'custom' => __('lib_vl_custom'),
+    'vol' => __('lib_vol_label_num'), 'nonum' => __('lib_vl_nonum'), 'dup' => __('lib_vl_dup'), 'place' => __('lib_vl_place'), 'newvol' => __('lib_vl_newvol'), 'custom' => __('lib_vl_custom'), 'etc' => __('lib_vl_etc'), 'etc_label' => __('lib_vl_etc_label'),
     'no' => __('lib_vl_no'), 'label' => __('lib_vl_label'), 'sel' => __('lib_vl_sel'), 'undo' => __('lib_vl_undo'), 'man' => __('lib_manual_badge'), 'man_tip' => __('lib_manual_badge_tip'),
     'st_add' => __('lib_vl_st_add'), 'st_del' => __('lib_vl_st_del'), 'st_mov' => __('lib_vl_st_mov'), 'st_auto' => __('lib_vl_st_auto'), 'st_no' => __('lib_vl_st_no'),
     'sum_add' => __('lib_vl_sum_add'), 'sum_del' => __('lib_vl_sum_del'), 'sum_mov' => __('lib_vl_sum_mov'), 'sum_auto' => __('lib_vl_sum_auto'), 'sum_no' => __('lib_vl_sum_no'),
@@ -332,7 +344,9 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
     'pick' => __('lib_vl_pick'), 'here' => __('lib_vl_here'), 'sel0' => __('lib_vl_sel0'),
     'hint_del' => __('lib_vl_hint_del'), 'hint_man' => __('lib_vl_hint_man'), 'lone_auto' => __('lib_vl_lone_auto'), 'lone_no' => __('lib_vl_lone_no'),
     'vol_up' => __('lib_vl_vol_up'), 'vol_down' => __('lib_vl_vol_down'), 'copy_up' => __('lib_vl_copy_up'), 'copy_down' => __('lib_vl_copy_down'), 'rep' => __('lib_vl_rep'), 'rep_tip' => __('lib_vl_rep_tip'),
-    'st_ord' => __('lib_vl_st_ord'), 'sum_ord' => __('lib_vl_sum_ord'), 'ord_undo' => __('lib_vl_ord_undo'), 'add_pick_need' => __('lib_vl_add_pick_need')],
+    'st_ord' => __('lib_vl_st_ord'), 'sum_ord' => __('lib_vl_sum_ord'), 'ord_undo' => __('lib_vl_ord_undo'), 'add_pick_need' => __('lib_vl_add_pick_need'),
+    'mk_rep' => __('lib_vl_mk_rep'), 'mk_rep_t' => __('lib_vl_mk_rep_t'), 'split' => __('lib_vl_split'), 'split_t' => __('lib_vl_split_t'), 'join_prev' => __('lib_vl_join_prev'), 'join_prev_t' => __('lib_vl_join_prev_t'),
+    'wrep' => __('lib_vl_wrep'), 'wrep_btn' => __('lib_vl_wrep_btn'), 'wrep_on' => __('lib_vl_wrep_on'), 'wrep_t' => __('lib_vl_wrep_t'), 'sum_wrep' => __('lib_vl_sum_wrep'), 'wrep_auto' => __('lib_vl_wrep_auto'), 'wrep_auto_t' => __('lib_vl_wrep_auto_t')], // ★ (2026-12-19 02:42, 펜닐 요청 — 시안 3) 도서 목록 줄 단추
     JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
   if (!modal || !openBtn) return;
   var suggLoaded = false;
@@ -391,15 +405,19 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
   function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
   function fmt(n) { return (n === null || n === undefined || n === '') ? '' : String(Math.round(Number(n) * 100) / 100); }
   function f(s, a) { return String(s).replace('%s', a).replace('%d', a); }
-  function numChanged(r) { return fmt(r.no) !== fmt(r.o.no) || String(r.label || '') !== String(r.o.label || ''); }
+  function numChanged(r) { return fmt(r.no) !== fmt(r.o.no) || String(r.label || '') !== String(r.o.label || '') || !!joinOf(r); }
+  // ★ (2026-12-19 13:17, 펜닐 요청 '기타 권도 중복으로') 기타 권에 중복으로 넣은 책 — 그 묶음 키(r.join). 번호나 이름을 다시 바꾸면 풀림
+  function isEtc(k) { return /^L\|/.test(String(k)); }
+  function joinOf(r) { return (r.join && (!r.op || r.op === 'add') && (r.no === null || r.no === undefined) && r.label === r.joinLabel) ? r.join : ''; }
   function keyOf(r) { // 묶음 키 — 손대지 않은 책은 서버 기준(mc_lib_dup_key) 그대로, 바꾼 책은 번호(없으면 표시 이름)
+    if (joinOf(r)) return r.join;
     if (!numChanged(r) && r.op !== 'add') return (r.no === null && Number(r.so) === 0 && !r.label) ? 'v1|' : r.g; // 번호 없이 1권으로 보는 본편 = 1권 묶음
     if (r.no !== null && r.no !== '' && r.no !== undefined) {
       // ★ fix68 서버 mc_lib_dup_key 와 같게 — 번외 부제는 'x', 시작 번호가 같은 범위 표시('1-3')는 끝 번호까지
       var rm = /(\d{1,4})\s*-\s*(\d{1,4})/.exec(String(r.label || '')), rg = (rm && Number(rm[2]) > Number(rm[1]) && Number(rm[1]) === Number(r.no)) ? 'r' + Number(rm[2]) : '';
       return 'v' + fmt(r.no) + '|' + (r.x ? 'x' : '') + rg;
     }
-    return r.label ? 'L|' + r.label : 'i|' + r.id;
+    return r.label ? 'L|' + r.label + '|' + r.id : 'i|' + r.id; // ★ (2026-12-19 13:00, 펜닐 요청 '권수를 기타로 선택') 이름만 정한 권('기타')은 책마다 따로(서버 mc_lib_dup_key 와 같게)
   }
   function titleOf(r) {
     if (!numChanged(r) && r.op !== 'add') return r.gt;
@@ -481,6 +499,12 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
     var a = ROWS.indexOf(r), b = ROWS.indexOf(o);
     ROWS[a] = o; ROWS[b] = r; render();
   }
+  // ★ (2026-12-19 02:42, 펜닐 요청 — 시안 3) [대표로] — 그 사본을 묶음 맨 위(대표)로 한 번에(↑ 여러 번 대신)
+  function makeRep(g, r) {
+    var lv = g.rows.filter(isLive), first = lv[0];
+    if (!first || first === r) return;
+    ROWS.splice(ROWS.indexOf(r), 1); ROWS.splice(ROWS.indexOf(first), 0, r); render();
+  }
   function resetOrder(g) {
     var pos = g.rows.map(function (r) { return ROWS.indexOf(r); }).sort(function (x, y) { return x - y; });
     var rs = g.rows.slice().sort(function (x, y) { return x.oi - y.oi; });
@@ -490,6 +514,31 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
     var b = el('button', ''); b.type = 'button'; b.innerHTML = html; b.title = title; b.setAttribute('aria-label', title); b.disabled = !!dis;
     if (!dis) b.addEventListener('click', fn); return b;
   }
+  // ★ (2026-12-19 11:35, 펜닐 요청 '썸네일이 있으면 파악하기 편하니깐') 작은 표지 — 화면에 보일 때 받음, 없으면 회색 칸
+  function thumb(src) { var im = document.createElement('img'); im.className = 'lib-vl-th'; im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.src = src; im.onerror = function () { im.removeAttribute('src'); }; return im; }
+  // ★ (2026-12-19 12:40, 펜닐 요청 '썸네일이 작아 구분하기 힘듦') 썸네일 크게 보기 — 마우스는 올리면, 터치는 누르면(다시 누르거나 다른 곳·스크롤이면 닫힘). 체크 칸은 바뀌지 않음
+  var PV = document.createElement('div'); PV.className = 'lib-vl-pv'; PV.hidden = true; var PVI = document.createElement('img'); PVI.alt = ''; PV.appendChild(PVI); document.body.appendChild(PV);
+  var pvOn = null;
+  function pvShow(im) {
+    if (!im.getAttribute('src')) return;
+    pvOn = im; PVI.src = im.src; PV.hidden = false;
+    var b = im.getBoundingClientRect(), w = PV.offsetWidth || 220, h = PV.offsetHeight || 310, vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    var x = b.right + 10; if (x + w > vw - 8) x = b.left - w - 10; if (x < 8) x = Math.max(8, Math.min(vw - w - 8, b.left));
+    var y = Math.max(8, Math.min(vh - h - 8, b.top + b.height / 2 - h / 2));
+    if (x < b.right && x + w > b.left && y < b.bottom + 10) y = Math.min(vh - h - 8, b.bottom + 8); // 폰처럼 옆자리가 없으면 아래로
+    PV.style.left = x + 'px'; PV.style.top = y + 'px';
+  }
+  function pvHide() { pvOn = null; PV.hidden = true; PVI.removeAttribute('src'); }
+  var pvMouse = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)').matches : false;
+  modal.addEventListener('mouseover', function (e) { if (!pvMouse) return; var im = e.target.closest && e.target.closest('.lib-vl-th'); if (im && im !== pvOn) pvShow(im); });
+  modal.addEventListener('mouseout', function (e) { if (!pvMouse || !pvOn) return; var im = e.target.closest && e.target.closest('.lib-vl-th'); if (im && !(e.relatedTarget && im.contains(e.relatedTarget))) pvHide(); });
+  modal.addEventListener('click', function (e) {
+    var im = e.target.closest && e.target.closest('.lib-vl-th');
+    if (im) { e.preventDefault(); e.stopPropagation(); if (pvOn === im && !pvMouse) pvHide(); else pvShow(im); return; } // 책 추가 줄(label) 안이어도 체크가 바뀌지 않게
+    if (pvOn) pvHide();
+  }, true);
+  modal.addEventListener('scroll', function () { if (pvOn) pvHide(); }, true);
+  window.addEventListener('resize', function () { if (pvOn) pvHide(); });
   function render() {
     fixImplicit();
     var gs = groups();
@@ -508,7 +557,19 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
         ob.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>';
         ob.addEventListener('click', function () { resetOrder(g); }); hd.appendChild(ob);
       }
+      // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) [작품 대표로] — 이 권을 작품 대표(서재·읽는 중·최근 추가·같은 작가 카드의 표지·이름, 들어왔을 때 처음 권)로. 다시 누르면 해제(= 1권)
+      var glv = g.rows.filter(isLive), isRep = REP > 0 && glv.some(function (r) { return r.id === REP; });
+      // ★ (2026-12-19 03:33, 펜닐 요청 '자동일 때도 작품 대표 표시') 정하지 않았으면(또는 정한 책이 빠지면) 맨 앞 권(1권)이 저절로 작품 대표 — 그 권에 '작품 대표 (자동)' 표시
+      //   ★ (2026-12-19 03:35, 펜닐 요청 '자동이어도 수동으로 하고 저장하면 수동이 우선') 자동 권에도 [작품 대표로] — 누르면 그 책으로 고정(수동)되어 권 순서를 바꿔도 그 책이 대표
+      var isAuto = !repNow() && glv.length && gs.filter(function (o) { return o.rows.some(isLive); })[0] === g;
+      if (isRep) hd.appendChild(badge('is-wrep', T.wrep));
+      else if (isAuto && gs.length > 1) { var ab = badge('is-wrep', T.wrep_auto); ab.title = T.wrep_auto_t; hd.appendChild(ab); }
       hd.appendChild(el('span', 'lib-vl-sp'));
+      if (glv.length && gs.length > 1) {
+        var wb = el('button', 'btn btn-sm lib-vl-qb ' + (isRep ? 'btn-primary' : 'btn-outline-primary'), isRep ? T.wrep_on : T.wrep_btn); wb.type = 'button'; wb.title = T.wrep_t;
+        wb.setAttribute('aria-pressed', isRep ? 'true' : 'false');
+        wb.addEventListener('click', function () { REP = isRep ? 0 : glv[0].id; render(); }); hd.appendChild(wb);
+      }
       var ni = nums.indexOf(g);
       if (ni >= 0 && nums.length > 1) {
         var ga = el('span', 'lib-vl-arr');
@@ -525,8 +586,10 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
         cb.disabled = (st === 'add' || st === 'del' || st === 'mov' || st === 'auto'); // 이미 할 일이 정해진 책은 ↶ 로만 되돌림
         cb.addEventListener('change', function () { if (cb.checked) checked[r.id] = 1; else delete checked[r.id]; tools(); });
         row.appendChild(cb);
-        var main = el('div', 'lib-vl-main');
-        var nm = el('div', 'lib-vl-fn', r.fn); nm.title = r.fn; main.appendChild(nm);
+        var main = el('div', 'lib-vl-main'), tx0 = el('div', 'lib-vl-tx');
+        if (r.th) main.appendChild(thumb(r.th)); // ★ (2026-12-19 11:35, 펜닐 요청 '썸네일이 있으면 파악하기 편하니깐')
+        main.appendChild(tx0);
+        var nm = el('div', 'lib-vl-fn', r.fn); nm.title = r.fn; tx0.appendChild(nm);
         var meta = el('div', 'lib-vl-meta');
         if (r.folder) meta.appendChild(el('span', 'lib-vl-folder', r.folder));
         if (lvRows.length > 1 && lvRows[0] === r) { var rb = badge('is-rep', T.rep); rb.title = T.rep_tip; meta.appendChild(rb); }
@@ -536,7 +599,7 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
         if (st === 'mov') meta.appendChild(badge('is-mov', f(T.st_mov, r.to)));
         if (st === 'auto') meta.appendChild(badge('is-auto', T.st_auto));
         if (st === 'no' || (st === 'add' && numChanged(r))) meta.appendChild(badge('is-no', T.st_no));
-        if (meta.childNodes.length) main.appendChild(meta);
+        if (meta.childNodes.length) tx0.appendChild(meta);
         row.appendChild(main);
         var ctl = el('div', 'lib-vl-ctl');
         var ci = lvRows.indexOf(r);
@@ -546,25 +609,42 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
           ca.appendChild(arrBtn(ARR_DN, T.copy_down + ' — ' + r.fn, ci === lvRows.length - 1, function () { moveCopy(g, r, 1); }));
           ctl.appendChild(ca);
         }
+        // ★ (2026-12-19 02:42, 펜닐 요청 — 시안 3) 다시 찾지 않고 바로 — [대표로](대표가 아닌 사본) · [따로 권으로](중복에서 떼어 새 권) · [N권 중복으로](혼자인 책을 바로 앞 권의 중복으로)
+        //   모두 아래 '몇 권' 고르기·↑↓와 같은 방법(저장해야 적용, 바꾼 표시·되돌리기 그대로)
+        if (st !== 'del' && st !== 'mov' && st !== 'auto' && !r.custom) {
+          if (ci > 0) { var qr = el('button', 'btn btn-sm btn-outline-primary lib-vl-qb', T.mk_rep); qr.type = 'button'; qr.title = T.mk_rep_t; qr.addEventListener('click', function () { makeRep(g, r); }); ctl.appendChild(qr); }
+          if (ci >= 0 && lvRows.length > 1) { var qs = el('button', 'btn btn-sm btn-outline-secondary lib-vl-qb', T.split); qs.type = 'button'; qs.title = T.split_t; qs.addEventListener('click', function () { r.custom = false; r.no = maxNo() + 1; r.label = fmt(r.no); render(); }); ctl.appendChild(qs); }
+          if (ci === 0 && lvRows.length === 1) {
+            var gi = gs.indexOf(g), pv = null;
+            for (var pi = gi - 1; pi >= 0; pi--) { if (gs[pi].rows.some(isLive)) { pv = gs[pi]; break; } }
+            if (pv && joinable(pv)) { var qj = el('button', 'btn btn-sm btn-outline-secondary lib-vl-qb', f(T.join_prev, pv.t)); qj.type = 'button'; qj.title = T.join_prev_t; qj.addEventListener('click', function () { r.custom = false; r.no = pv.no === undefined ? null : pv.no; r.label = pv.label || fmt(r.no); render(); }); ctl.appendChild(qj); }
+          }
+        }
         if (st !== 'del' && st !== 'mov' && st !== 'auto') {
           var sel = document.createElement('select'); sel.className = 'form-control form-control-sm lib-vl-place'; sel.setAttribute('aria-label', T.place + ' — ' + r.fn);
           var cur = keyOf(r), hasCur = false;
           gs.forEach(function (o) {
-            if (o.k !== cur && !joinable(o)) return; // ★ fix68 번호 없는 묶음(Omake·부제)·번외·범위 권에는 '넣기'가 안 됨(넣어도 저장하면 따로 되고 1권과 섞였음) — 그런 권은 '직접 입력'
+            if (o.k !== cur && !joinable(o) && !isEtc(o.k)) return; // ★ (2026-12-19 13:17, 펜닐 요청 '기타 권도 중복으로') 기타 권에도 '넣기' // ★ fix68 번호 없는 묶음(Omake·부제)·번외·범위 권에는 '넣기'가 안 됨(넣어도 저장하면 따로 되고 1권과 섞였음) — 그런 권은 '직접 입력'
             var op = document.createElement('option'); op.value = 'g:' + o.k;
-            op.textContent = o.k === cur ? f(T.here, o.t) : f(T.pick, o.t);
+            var ot = o.t; if (isEtc(o.k)) { var o0 = o.rows.filter(isLive)[0] || o.rows[0], nm0 = String(o0.fn || '').replace(/\.[^.]+$/, ''); ot += ' · ' + (nm0.length > 24 ? nm0.slice(0, 24) + '…' : nm0); } // ★ (2026-12-19 13:17) 기타가 여럿이면 어느 기타인지 — 첫 책 이름
+            op.textContent = o.k === cur ? f(T.here, ot) : f(T.pick, ot);
             if (o.k === cur) { op.selected = true; hasCur = true; }
             sel.appendChild(op);
           });
           var on = document.createElement('option'); on.value = 'new'; on.textContent = f(T.newvol, maxNo() + 1); sel.appendChild(on);
+          var oe = document.createElement('option'); oe.value = 'etc'; oe.textContent = T.etc; sel.appendChild(oe); // ★ (2026-12-19 13:00, 펜닐 요청 '권수를 기타로 선택') 번호 없이 '기타'(맨 뒤, 책마다 따로)
           var oc = document.createElement('option'); oc.value = 'custom'; oc.textContent = T.custom; if (r.custom) oc.selected = true; sel.appendChild(oc);
           if (r.custom) sel.value = 'custom'; else if (!hasCur) sel.value = 'custom';
           sel.addEventListener('change', function () {
             var v = sel.value;
+            r.join = ''; // 다른 것을 고르면 기타 중복 풀림
             if (v === 'custom') { r.custom = true; render(); focusCustom(r.id); return; }
             r.custom = false;
+            if (v === 'etc') { r.no = null; r.label = T.etc_label; render(); return; }
             if (v === 'new') { r.no = maxNo() + 1; r.label = fmt(r.no); } // 표시 이름도 번호로(스캔이 붙이는 것과 같게 — 비우면 시리즈 화면에 부제가 나옴)
-            else { var k = v.slice(2), tg = gs.filter(function (o) { return o.k === k; })[0]; if (tg && tg.k !== keyOf(r)) { r.no = tg.no === undefined ? null : tg.no; r.label = tg.label || fmt(r.no); } }
+            else { var k = v.slice(2), tg = gs.filter(function (o) { return o.k === k; })[0]; if (tg && tg.k !== keyOf(r)) {
+              if (isEtc(tg.k)) { r.no = null; r.label = tg.label; r.join = tg.k; r.joinLabel = tg.label; render(); return; } // ★ (2026-12-19 13:17, 펜닐 요청 '기타 권도 중복으로') 기타 권의 중복으로
+              r.no = tg.no === undefined ? null : tg.no; r.label = tg.label || fmt(r.no); } }
             render();
           });
           ctl.appendChild(sel);
@@ -580,7 +660,13 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
           var cu = el('div', 'lib-vl-custom');
           var l1 = el('label', ''); l1.appendChild(el('span', '', T.no));
           var i1 = document.createElement('input'); i1.type = 'text'; i1.inputMode = 'decimal'; i1.className = 'form-control form-control-sm lib-vl-no'; i1.value = fmt(r.no); i1.setAttribute('data-vid', r.id);
-          i1.addEventListener('change', function () { var v = i1.value.trim(); r.no = (v === '' || isNaN(Number(v))) ? null : Math.max(0, Math.min(99999, Number(v))); render(); });
+          i1.addEventListener('change', function () {
+            var v = i1.value.trim().replace(',', '.'), old = r.no; // ★ (2026-12-19 12:40, 펜닐 요청 '1.5권·6.5권'도) 쉼표(1,5)도 소수점으로
+            r.no = (v === '' || isNaN(Number(v))) ? null : Math.max(0, Math.min(99999, Math.round(Number(v) * 100) / 100));
+            // 표시 이름 속 옛 번호도 새 번호로("05권" → "2.5권") — 전에는 번호만 2.5 가 되고 이름은 '05권'으로 남아 묶음 머리·작품 화면에 5권으로 보였음. 번호 없는 이름("외전")은 그대로
+            if (r.no !== null && old !== null && old !== undefined && r.label) r.label = relabel(r.label, old, r.no);
+            render();
+          });
           l1.appendChild(i1); cu.appendChild(l1);
           var l2 = el('label', ''); l2.appendChild(el('span', '', T.label));
           var i2 = document.createElement('input'); i2.type = 'text'; i2.maxLength = 40; i2.className = 'form-control form-control-sm lib-vl-label'; i2.value = r.label || '';
@@ -598,7 +684,7 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
   function focusCustom(id) { var i = list.querySelector('.lib-vl-no[data-vid="' + id + '"]'); if (i) i.focus(); }
   function undo(r) {
     if (r.op === 'add') { ROWS = ROWS.filter(function (x) { return x !== r; }); delete checked[r.id]; render(); return; }
-    r.op = ''; r.to = ''; r.no = r.o.no; r.label = r.o.label; r.custom = false; r.autoFix = false; render();
+    r.op = ''; r.to = ''; r.no = r.o.no; r.label = r.o.label; r.custom = false; r.autoFix = false; r.join = ''; render();
   }
   function selRows() { return ROWS.filter(function (r) { return checked[r.id] && r.op !== 'add'; }); }
   var bMove = document.getElementById('libVlMoveOpen'), bDel = document.getElementById('libVlDel'), bAuto = document.getElementById('libVlAuto');
@@ -617,12 +703,14 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
     var c = { add: 0, del: 0, mov: 0, auto: 0, no: 0, ord: 0 };
     ROWS.forEach(function (r) { var s = stateOf(r); if (s) c[s]++; else if (r.op === 'add') c.add++; if (r.op === 'add' && numChanged(r)) c.no++; });
     groups().forEach(function (g) { if (ordChanged(g)) c.ord++; });
+    c.rep = repNow() !== REP0 ? 1 : 0; // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1)
     return c;
   }
+  function repNow() { return REP > 0 && ROWS.some(function (r) { return r.id === REP && isLive(r); }) ? REP : 0; } // 대표로 정한 책이 빠지면 0(1권)
   function summary() {
     var c = counts(), parts = [], n = 0;
     sumBox.textContent = '';
-    [['add', T.sum_add, 'is-add'], ['del', T.sum_del, 'is-del'], ['mov', T.sum_mov, 'is-mov'], ['auto', T.sum_auto, 'is-auto'], ['no', T.sum_no, 'is-no'], ['ord', T.sum_ord, 'is-ord']].forEach(function (k) {
+    [['add', T.sum_add, 'is-add'], ['del', T.sum_del, 'is-del'], ['mov', T.sum_mov, 'is-mov'], ['auto', T.sum_auto, 'is-auto'], ['no', T.sum_no, 'is-no'], ['ord', T.sum_ord, 'is-ord'], ['rep', T.sum_wrep, 'is-wrep']].forEach(function (k) {
       if (c[k[0]]) { sumBox.appendChild(badge(k[2], f(k[1], c[k[0]]))); parts.push(f(k[1], c[k[0]])); n += c[k[0]]; }
     });
     saveBtn.textContent = n ? f(T.save_n, n) : T.save;
@@ -665,7 +753,7 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
   // ★ fix69 저장하지 않고 닫으면 모두 처음 상태로 — 작품 정보 칸, 도서 목록에서 바꾼 것(권·순서·빼기·옮기기·추가 예정), 고른 책, 다른 시리즈 이름, 책 추가 검색어·결과·넣는 방식
   function resetAll() {
     var form = document.getElementById('libEditForm'); if (form) form.reset(); // 칸마다 페이지를 열 때의 값으로(defaultValue·defaultSelected)
-    initRows(); checked = {};
+    initRows(); checked = {}; REP = REP0;
     mvBox.hidden = true; mvName.value = '';
     seq++; // 아직 오는 중인 찾기 결과는 버림
     addQ.value = ''; addRes.textContent = ''; addRes.hidden = true; addRes.style.maxHeight = ''; addBar.hidden = true;
@@ -699,13 +787,13 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
 
   // [저장] — 순서: 넣기 → 권 번호 → 다른 시리즈로 → 빼기 → 자동으로 → 작품 정보(이름을 바꾸면 다른 작품과 합쳐질 수 있어 맨 뒤)
   saveBtn.addEventListener('click', function () {
-    var adds = [], sets = [], movs = {}, dels = [], autos = [], remain = 0;
+    var adds = [], sets = [], joins = [], movs = {}, dels = [], autos = [], remain = 0;
     ROWS.forEach(function (r) {
       if (r.op === 'add') adds.push(r.id);
       if (r.op === 'del') dels.push(r.id);
       else if (r.op === 'mov') { (movs[r.to] = movs[r.to] || []).push(r.id); }
       else if (r.op === 'auto') { autos.push(r.id); remain++; }
-      else { remain++; if (numChanged(r)) sets.push(r); }
+      else { remain++; if (joinOf(r)) joins.push(r); else if (numChanged(r)) sets.push(r); }
     });
     var parts = summary();
     if ((dels.length || autos.length || Object.keys(movs).length) && !confirm(f(T.confirm, parts.join(' · ')) + (remain ? '' : '\n' + T.gone))) return;
@@ -714,12 +802,15 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
     var steps = [];
     if (adds.length) steps.push(function () { return post(fd('add_volumes', { sid: SID, vids: adds })); });
     sets.forEach(function (r) { steps.push(function () { return post(fd('set_volume', { vid: r.id, vol_no: fmt(r.no), vol_label: r.label || '' })); }); });
+    // ★ (2026-12-19 13:17, 펜닐 요청 '기타 권도 중복으로') 기타의 중복 — 다른 책을 다 고친 뒤(그 기타 권이 이번에 기타가 된 책이어도 키가 정해진 다음) 그 권의 책 하나를 기준으로
+    joins.forEach(function (r) { var tg = ROWS.filter(function (x) { return x !== r && !joinOf(x) && isLive(x) && keyOf(x) === r.join; })[0]; if (tg) steps.push(function () { return post(fd('set_volume', { vid: r.id, join: tg.id })); }); });
     var movSid = 0; // ★ fix66 남는 책 없이 한 시리즈로 다 옮기면 그 시리즈 화면으로(예전 '다른 시리즈로'처럼 — 서재 목록으로 가던 것)
     Object.keys(movs).forEach(function (name) { steps.push(function () { return post(fd('move_volumes', { bidx: BIDX, series_name: name, vids: movs[name] })).then(function (r) { if (r && r.success && r.sid) movSid = Number(r.sid) || 0; return r; }); }); });
     if (dels.length) steps.push(function () { return post(fd('detach_volumes', { sid: SID, vids: dels })); });
     if (autos.length) steps.push(function () { return post(fd('auto_volumes', { sid: SID, vids: autos })); });
     // ★ fix64 사본 순서 — 권 번호를 다 고친 뒤(번호를 고치면 서버가 그 책의 순서를 지움) 순서를 바꾼 권만
     groups().forEach(function (g) { if (ordChanged(g)) { var ids = g.rows.filter(isLive).map(function (r) { return r.id; }); if (ids.length > 1) steps.push(function () { return post(fd('order_copies', { sid: SID, vids: ids })); }); } });
+    if (repNow() !== REP0) steps.push(function () { return post(fd('set_rep', { sid: SID, vid: repNow() })); }); // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 1) 넣기·번호·순서 다음, 작품 정보(이름 맞추기) 전
     var done = 0, chain = Promise.resolve();
     steps.forEach(function (s) { chain = chain.then(function () { return s().then(function (r) { if (!r || !r.success) throw 1; done++; }); }); });
     chain.then(function () {
@@ -768,7 +859,7 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
         cb.addEventListener('change', addCount);
         var tx = el('span', ''); tx.appendChild(document.createTextNode((it.vol ? '[' + it.vol + '] ' : '') + it.filename + ' '));
         if (it.folder) tx.appendChild(el('small', '', it.folder));
-        row.appendChild(cb); row.appendChild(tx); box.appendChild(row);
+        row.appendChild(cb); if (it.th) row.appendChild(thumb(it.th)); row.appendChild(tx); box.appendChild(row); // ★ (2026-12-19 11:35, 펜닐 요청 '썸네일이 있으면 파악하기 편하니깐')
       });
       addBar.hidden = false; addCount(); addRes.scrollTop = 0; fitAdd(true);
     }).catch(function () { if (my === seq) { addRes.textContent = ''; addRes.appendChild(el('div', 'lib-anone', T.failed)); } });
@@ -821,7 +912,7 @@ $_names = function ($list) { return implode(', ', array_map(function ($t) { retu
     for (var i = 0; i < c.length; i++) {
       var it = c[i]._it; if (!it) continue;
       var no = (it.vno === null || it.vno === undefined) ? null : Number(it.vno), label = it.vlabel || '';
-      var r = { id: Number(it.id), no: no, label: label, fn: it.filename, folder: it.folder || '', man: 1, x: it.x ? 1 : 0, sub: it.sub || '', g: 'add' + it.id, gt: it.vol || it.filename, so: no === null ? 1e15 : no, o: { no: no, label: label }, op: 'add', to: '', custom: false, oi: 1e6 + ROWS.length };
+      var r = { id: Number(it.id), no: no, label: label, fn: it.filename, folder: it.folder || '', th: it.th || '', man: 1, x: it.x ? 1 : 0, sub: it.sub || '', g: 'add' + it.id, gt: it.vol || it.filename, so: no === null ? 1e15 : no, o: { no: no, label: label }, op: 'add', to: '', custom: false, oi: 1e6 + ROWS.length };
       // ★ fix63 번호 없는 책은 '권 번호대로'여도 새 권으로(다음 번호) — 예전엔 창에선 '번호 없음'으로 따로 보이다가 저장하면 번호 없는 본편(1권)의 중복으로 묶였음
       if (mode === 'pick' && tg) { r.no = (tg.no === undefined) ? null : tg.no; r.label = tg.label || fmt(r.no); } // ★ fix67 고른 권의 중복으로(그 권 줄의 '…에 넣기'와 같은 방법)
       else if (mode === 'append' || (r.no === null && !r.label)) { next += 1; r.no = next; r.label = fmt(next); }

@@ -1202,7 +1202,7 @@ function mc_lib_same_works(PDO $db, $sid, array $tids, $seed, $off, $lim) {
     if ($page) {
         $in = implode(',', array_map('intval', $page));
         $vl = [];
-        foreach ($db->query("SELECT id, series_id, bidx, path, root, filename, vol_no, vol_label, subtitle, pages, size, mtime, corder FROM volumes WHERE missing=0 AND series_id IN ($in)")->fetchAll() as $v) $vl[(int)$v['series_id']][] = $v;
+        foreach ($db->query("SELECT id, series_id, bidx, path, root, filename, vol_no, vol_label, subtitle, pages, size, mtime, corder, dkey FROM volumes WHERE missing=0 AND series_id IN ($in)")->fetchAll() as $v) $vl[(int)$v['series_id']][] = $v;
         $sr = [];
         foreach ($db->query("SELECT id, name, rep_vid FROM series WHERE id IN ($in)")->fetchAll() as $s) $sr[(int)$s['id']] = $s;
         $ok = function ($c) use ($acc) { return !empty($acc[(int)$c['bidx'] . '|' . $c['root']]); };
@@ -1210,7 +1210,8 @@ function mc_lib_same_works(PDO $db, $sid, array $tids, $seed, $off, $lim) {
             if (empty($sr[$id]) || empty($vl[$id])) continue;
             $c = mc_lib_series_cover_vol($vl[$id], (int)$sr[$id]['rep_vid'], [], $ok);
             if (!$c) continue;
-            $items[] = ['id' => (int)$id, 'name' => (string)$sr[$id]['name'], 'bidx' => (int)$c['bidx'], 'path' => $c['path']];
+            $__dk = []; foreach ($vl[$id] as $__v) if ($ok($__v)) $__dk[(string)$__v['dkey']] = 1; // ★ (2026-12-21 12:06, 펜닐 제보 '같은 작가 다른 작품·작가 거르기·검색에서 권·즐겨찾기 표시 안 됨 — 중복은 대표에 ⭐') 권 수 = 서재 카드와 같은 셈(볼 수 있는 권의 묶음 수 — 중복 사본은 한 권)
+            $items[] = ['id' => (int)$id, 'name' => (string)$sr[$id]['name'], 'bidx' => (int)$c['bidx'], 'path' => $c['path'], 'count' => max(1, count($__dk))];
         }
     }
     return ['total' => count($ids), 'items' => $items];
@@ -2712,12 +2713,18 @@ function mc_lib_tag_sx_css() {
 }
 
 function mc_lib_list_info(PDO $db, array $items) {
-    $byB = [];
+    $byB = []; $alias = [];
     foreach (array_slice($items, 0, 300) as $it) {
         if (!is_array($it) || count($it) < 2) continue;
         $p = mc_lib_norm_path((string)$it[1]);
         if ($p === '') continue;
         $byB[(int)$it[0]][$p] = true;
+        // ★ (2026-12-21 12:25, 펜닐 요청 — 즐겨찾기·북마크 정보 줄) 화면은 경로를 h()(조합형 NFC)로 내보내 자모 분리형(NFD) 파일 이름이면 DB 경로와 안 맞아 작가 등 줄이 빠졌음
+        //   → 다른 꼴(NFD·NFC)도 함께 찾고, 찾은 결과는 요청한 경로 키로도 돌려줌(아래 $alias)
+        if (class_exists('Normalizer')) foreach ([Normalizer::FORM_D, Normalizer::FORM_C] as $__f) {
+            $__v = Normalizer::normalize($p, $__f);
+            if (is_string($__v) && $__v !== $p) { $byB[(int)$it[0]][$__v] = true; $alias[(int)$it[0] . '|' . $__v][] = $p; }
+        }
     }
     $vols = [];
     foreach ($byB as $b => $paths) {
@@ -2759,6 +2766,8 @@ function mc_lib_list_info(PDO $db, array $items) {
         $ti = $termIds[(int)$r['series_id']] ?? [];
         $out[$k] = ['a' => $a, 'g' => $g, 'n' => $n, 't' => $tags, 'lg' => $lg, 'pages' => $pages, 'b' => (int)$r['bidx'],
                     'ai' => array_slice($ti['author'] ?? [], 0, 4), 'gi' => array_slice($ti['group'] ?? [], 0, 3), 'ti' => array_slice($ti['tag'] ?? [], 0, 200)]; // ★ (2026-12-17 22:56) a·g·t 와 같은 차례의 번호
+        // ★ (2026-12-21 12:25) 요청한 꼴의 경로로도 · ★ (2026-12-21 12:42 재점검) 다른 꼴로 찾은 권은 그 권의 실제 경로로도 권한 확인 — 최상위 폴더 이름이 조합형·분리형으로 다른 두 폴더가 있고 한쪽만 막혔을 때 막힌 쪽 정보가 새던 것
+        if (!empty($alias[$k]) && mc_lib_can_access((int)$r['bidx'], (string)$r['path'])) foreach ($alias[$k] as $__rp) { $__rk = (int)$r['bidx'] . '|' . $__rp; if (!isset($out[$__rk])) $out[$__rk] = $out[$k]; }
     }
     return $out;
 }

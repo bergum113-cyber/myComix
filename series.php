@@ -181,24 +181,29 @@ try {
         if (!is_string($__p) || $__p === '') continue;
         $__np = '/' . ltrim(mc_lib_nfc(str_replace('\\', '/', $__p)), '/');
         $sr_fav[(int)$__b . '|' . $__np] = true; $__fb[(int)$__b][] = $__np;
+        // ★ (2026-12-21 12:06, 펜닐 제보 '같은 작가 다른 작품·작가 거르기·검색에서 권·즐겨찾기 표시 안 됨 — 중복은 대표에 ⭐') 맥·NAS 에서 옮긴 한글 이름(자모 분리형 — 서재 DB 에는 디스크 이름 그대로)도 맞게 분리형도 찾음
+        if (class_exists('Normalizer')) { $__nd = Normalizer::normalize($__np, Normalizer::FORM_D); if (is_string($__nd) && $__nd !== $__np) $__fb[(int)$__b][] = $__nd; }
     }
     $__ids = array_map(function ($x) { return (int)$x['id']; }, $same);
     if ($db && $__ids && $__fb) {
         foreach ($__fb as $__b => $__ps) {
             foreach (array_chunk(array_values(array_unique($__ps)), 400) as $__ch) {
-                $__st = $db->prepare('SELECT DISTINCT series_id FROM volumes WHERE bidx = ? AND missing = 0 AND series_id IN (' . implode(',', array_fill(0, count($__ids), '?')) . ') AND path IN (' . implode(',', array_fill(0, count($__ch), '?')) . ')');
+                $__st = $db->prepare('SELECT DISTINCT series_id, path FROM volumes WHERE bidx = ? AND missing = 0 AND series_id IN (' . implode(',', array_fill(0, count($__ids), '?')) . ') AND path IN (' . implode(',', array_fill(0, count($__ch), '?')) . ')');
                 $__st->execute(array_merge([(int)$__b], $__ids, $__ch));
-                foreach ($__st->fetchAll(PDO::FETCH_COLUMN) as $__x) $sr_fav_sids[(int)$__x] = true;
+                foreach ($__st->fetchAll() as $__x) if (mc_lib_can_access((int)$__b, (string)$__x['path'])) $sr_fav_sids[(int)$__x['series_id']] = true; // ★ (2026-12-21 13:07 재점검) 볼 수 없는 폴더의 권은 ⭐ 판단에서 뺌(같은 작가 칸)
             }
         }
     }
 } catch (Throwable $__e) { $sr_fav = []; $sr_fav_sids = []; }
 $sr_favm = '<span class="vol-favm" title="' . __h('fav_shelf_title') . '" aria-label="' . __h('fav_shelf_title') . '">⭐</span>';
+// ★ (2026-12-21 12:06, 펜닐 제보 '같은 작가 다른 작품·작가 거르기·검색에서 권·즐겨찾기 표시 안 됨 — 중복은 대표에 ⭐') 권이 즐겨찾기인지 — 즐겨찾기 키는 조합형, 서재 DB 경로는 디스크 이름 그대로(자모 분리형일 수 있음)라 조합형으로 맞춰 봄
+$sr_isfav = function ($b, $p) use (&$sr_fav) { return !empty($sr_fav[(int)$b . '|' . $p]) || !empty($sr_fav[(int)$b . '|' . mc_lib_nfc((string)$p)]); };
 $sr_favr = str_replace('class="vol-favm"', 'class="vol-favm vol-favr"', $sr_favm); // fix226 권 표지용(오른쪽 위)
 // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 같은 작가의 다른 작품 카드 한 칸(처음 화면·[더 보기] 같은 모양)
 $sr_same_card = function ($s) use ($sr_fav_sids, $sr_favm) {
     return '<a class="sr-same-it" href="series.php?sid=' . (int)$s['id'] . '&amp;bidx=' . (int)$s['bidx'] . '" title="' . h($s['name']) . '">'
-        . '<div class="vol-cover"><img src="' . h(mc_lib_thumb_url((int)$s['bidx'], $s['path'])) . '" alt="" loading="lazy" decoding="async" onerror="this.style.visibility=\'hidden\'">' . (!empty($sr_fav_sids[(int)$s['id']]) ? $sr_favm : '') . '</div>'
+        . '<div class="vol-cover"><img src="' . h(mc_lib_thumb_url((int)$s['bidx'], $s['path'])) . '" alt="" loading="lazy" decoding="async" onerror="this.style.visibility=\'hidden\'">' . (!empty($sr_fav_sids[(int)$s['id']]) ? $sr_favm : '')
+        . '<span class="sr-same-cnt">' . __h('lib_vol_count', (int)($s['count'] ?? 1)) . '</span>' /* ★ (2026-12-21 12:06, 펜닐 제보 '같은 작가 다른 작품·작가 거르기·검색에서 권·즐겨찾기 표시 안 됨 — 중복은 대표에 ⭐') 권 수(서재 카드처럼 오른쪽 위) */ . '</div>'
         . '<div class="sr-same-nm">' . h($s['name']) . '</div></a>';
 };
 // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) [더 보기] — 다음 60개 카드만(JSON). 처음 화면과 같은 권한·순서(seed)
@@ -344,6 +349,7 @@ if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((mic
   /* ★ (2026-12-18 13:59, 펜닐 요청 '태그를 개수로 고정 → 해상도별로, 칸을 너무 많이 차지') 개수(폰 6개) 대신 줄 수 — 폰 가로 1줄 · 그 밖 2줄 + [+N] (js/mc-tagclamp.js, 아래 스크립트) */
   .sr-same { margin-top:26px; }
   .sr-same h2 { font-size:1.1rem; margin:0 0 10px; }
+  .sr-same-cnt { position:absolute; right:4px; top:4px; z-index:2; pointer-events:none; background:rgba(0,0,0,.62); color:#fff; font-size:.72rem; line-height:1.5; border-radius:3px; padding:0 5px; } /* ★ (2026-12-21 12:06, 펜닐 제보 '같은 작가 다른 작품·작가 거르기·검색에서 권·즐겨찾기 표시 안 됨 — 중복은 대표에 ⭐') 서재 카드(.sc-count)와 같은 모양 */
   .sr-same h2 .sr-same-n { font-weight:400; font-size:.9rem; opacity:.75; } /* ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 개수 */
   .sr-same-more { display:flex; align-items:center; justify-content:center; aspect-ratio:3/4; min-width:0; border:1px dashed rgba(128,128,128,.6); border-radius:6px; background:transparent; color:inherit; font-size:.85rem; cursor:pointer; padding:6px; align-self:start; }
   .sr-same-more:hover { border-color:#39c5bb; color:#39c5bb; } .sr-same-more[disabled] { opacity:.5; cursor:default; }
@@ -931,7 +937,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
         <img src="<?php echo h(mc_lib_thumb_url((int)$v['bidx'], $v['path'])); ?>" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
         <?php if ($v['_fin']): ?><span class="vol-fin" title="<?php echo __h('lib_finished'); ?>">✓</span><?php endif; ?>
         <?php if ($ncopy > 1): /* ★ (2026-11-19 00:01 fix225) 왼쪽 위 묶음 */ ?><span class="vol-tl"><span class="vol-dupn" title="<?php echo __h('lib_dup_badge', $ncopy); ?>">×<?php echo (int)$ncopy; ?></span></span><?php endif; ?>
-        <?php if (!empty($sr_fav[(int)$v['bidx'] . '|' . $v['path']])) echo $sr_favr; /* ★ (2026-11-19 00:09, 펜닐 요청 — fix226) ⭐ 는 오른쪽 위(×N·사본은 왼쪽 위 — 서재 카드·북마크처럼 양쪽으로) */ ?>
+        <?php $__vfav = false; foreach ($v['_copies'] as $__fc) { if ($sr_isfav($__fc['bidx'], $__fc['path'])) { $__vfav = true; break; } } if ($__vfav) echo $sr_favr; /* ★ (2026-12-21 12:06, 펜닐 제보 '같은 작가 다른 작품·작가 거르기·검색에서 권·즐겨찾기 표시 안 됨 — 중복은 대표에 ⭐') 중복으로 묶인 권은 사본 중 하나라도 즐겨찾기면 대표에 ⭐ · 자모 분리형 이름도 */ /* ★ (2026-11-19 00:09, 펜닐 요청 — fix226) ⭐ 는 오른쪽 위(×N·사본은 왼쪽 위 — 서재 카드·북마크처럼 양쪽으로) */ ?>
         <?php if ($v['_pct'] > 0 && !$v['_fin']): ?><div class="vol-prog"><span style="width:<?php echo (int)$v['_pct']; ?>%"></span></div><?php endif; ?>
       </div>
       <div class="vol-text">
@@ -945,7 +951,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
       <div class="vol-cover">
         <img src="<?php echo h(mc_lib_thumb_url((int)$c['bidx'], $c['path'])); ?>" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">
         <span class="vol-tl"><span class="vol-copytag"><?php echo __h('lib_dup_copy'); ?></span></span>
-        <?php if (!empty($sr_fav[(int)$c['bidx'] . '|' . $c['path']])) echo $sr_favr; /* fix226 오른쪽 위 */ ?>
+        <?php if ($sr_isfav($c['bidx'], $c['path'])) echo $sr_favr; /* fix226 오른쪽 위 · ★ (2026-12-21 12:06, 펜닐 제보 '같은 작가 다른 작품·작가 거르기·검색에서 권·즐겨찾기 표시 안 됨 — 중복은 대표에 ⭐') 자모 분리형도 */ ?>
       </div>
       <div class="vol-text">
         <div class="vol-name"><?php echo h($vol_name($c)); ?></div>

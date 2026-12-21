@@ -39,17 +39,21 @@ try {
     $__fb = [];
     foreach ((is_array($__fv) ? $__fv : []) as $__k => $__v) {
         [$__b, $__p] = mc_rec_split($__k, $__v);
-        if (in_array((int)$__b, $scope_bidxs, true) && is_string($__p) && $__p !== '') $__fb[(int)$__b][] = '/' . ltrim(mc_lib_nfc(str_replace('\\', '/', $__p)), '/');
+        if (in_array((int)$__b, $scope_bidxs, true) && is_string($__p) && $__p !== '') {
+            $__fb[(int)$__b][] = $__np = '/' . ltrim(mc_lib_nfc(str_replace('\\', '/', $__p)), '/');
+            // ★ (2026-12-21 12:06, 펜닐 제보 '같은 작가 다른 작품·작가 거르기·검색에서 권·즐겨찾기 표시 안 됨 — 중복은 대표에 ⭐') 맥·NAS 에서 옮긴 한글 이름(자모 분리형 — 서재 DB 에는 디스크 이름 그대로)도 맞게 분리형도 찾음
+            if (class_exists('Normalizer')) { $__nd = Normalizer::normalize($__np, Normalizer::FORM_D); if (is_string($__nd) && $__nd !== $__np) $__fb[(int)$__b][] = $__nd; }
+        }
     }
     foreach ($__fb as $__b => $__ps) {
         foreach (array_chunk(array_values(array_unique($__ps)), 400) as $__ch) {
-            $__st = $db->prepare('SELECT DISTINCT series_id FROM volumes WHERE bidx = ? AND missing = 0 AND series_id IS NOT NULL AND path IN (' . implode(',', array_fill(0, count($__ch), '?')) . ')');
+            $__st = $db->prepare('SELECT DISTINCT series_id, path FROM volumes WHERE bidx = ? AND missing = 0 AND series_id IS NOT NULL AND path IN (' . implode(',', array_fill(0, count($__ch), '?')) . ')');
             $__st->execute(array_merge([$__b], $__ch));
-            foreach ($__st->fetchAll(PDO::FETCH_COLUMN) as $__sid) $lib_fav_sids[(int)$__sid] = true;
+            foreach ($__st->fetchAll() as $__r) if (mc_lib_can_access((int)$__b, (string)$__r['path'])) $lib_fav_sids[(int)$__r['series_id']] = true; // ★ (2026-12-21 13:07 재점검) 볼 수 없는 폴더의 권은 ⭐ 판단에서 뺌(같은 작품이 공개·막힌 폴더에 나뉘면 막힌 권 때문에 ⭐ 가 붙던 것)
         }
     }
 } catch (Throwable $__e) { $lib_fav_sids = []; }
-unset($__fv, $__fb, $__k, $__v, $__b, $__p, $__ps, $__ch, $__st, $__sid, $__e);
+unset($__fv, $__fb, $__k, $__v, $__b, $__p, $__ps, $__ch, $__st, $__sid, $__e, $__np, $__nd, $__r);
 
 $f_author = (int)($_GET['author'] ?? 0);
 $f_group  = (int)($_GET['group'] ?? 0); // ★ (2026-11-02 01:53) 그룹(서클)

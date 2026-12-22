@@ -1323,7 +1323,7 @@ Save now?',
     'adm_cfg_viewed_mark' => 'Recently viewed highlight (sec)', // ★ (2026-11-02 09:11)
     'adm_cfg_viewed_mark_help' => 'When you open a comic or folder and come back to the list with Back, the item you just viewed is outlined (also in favorites, bookmarks and autosave lists). Sets how many seconds the outline stays. 0 = keep it (default: 2 sec)',
     'adm_cfg_upload_ext' => 'Allowed upload extensions', // fix199
-    'adm_cfg_upload_ext_help' => 'Only these extensions can be uploaded (separate with commas or spaces). Save it empty to restore the default. Extensions that can run on the server, such as php, are always blocked.', // fix199
+    'adm_cfg_upload_ext_help' => 'Only these extensions can be uploaded (separate with commas or spaces). Save it empty to restore all supported types. Types myComix does not support (php, html, js, svg, exe, etc.) are always blocked, even if listed.', // fix199
     'adm_cfg_upload_dup' => 'When a file with the same name exists', // fix199
     'adm_cfg_upload_dup_rename' => 'Save with a new name — name (1).zip (default)', // fix199
     'adm_cfg_upload_dup_skip' => 'Skip — keep the existing file', // fix199

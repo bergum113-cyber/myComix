@@ -12,6 +12,7 @@ $_lib_t0 = microtime(true);
 require_once __DIR__ . "/bootstrap.php";
 handle_timeout_popup();
 require_once __DIR__ . "/library.php";
+if (function_exists('mc_perf_mark')) mc_perf_mark('boot'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 시작·로그인·설정·서재 DB 함수 읽기 끝
 require_once __DIR__ . "/search_translate.php"; // ★ (2026-12-19 12:00, 펜닐 요청 '폴더 검색처럼 서재 검색도 한영 검색어 연결') 관리자 '한영 검색어 연결' 사전(폴더 검색과 같은 함수)
 
 $bidx = init_bidx();
@@ -54,6 +55,7 @@ try {
     }
 } catch (Throwable $__e) { $lib_fav_sids = []; }
 unset($__fv, $__fb, $__k, $__v, $__b, $__p, $__ps, $__ch, $__st, $__sid, $__e, $__np, $__nd, $__r);
+if (function_exists('mc_perf_mark')) mc_perf_mark('fav'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 즐겨찾기 표시 준비 끝
 
 $f_author = (int)($_GET['author'] ?? 0);
 $f_group  = (int)($_GET['group'] ?? 0); // ★ (2026-11-02 01:53) 그룹(서클)
@@ -398,6 +400,7 @@ if ($db) {
     }
 }
 
+if (function_exists('mc_perf_mark')) mc_perf_mark('list'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 거르기·검색·작품 모으기·집계(캐시 포함) 끝
 // ★ (2026-11-03 01:25) 반대 방향이면 뒤집기만(저장한 계산 결과는 기본 방향 그대로 씀)
 if ($f_sort !== 'random' && $f_dir !== $f_dir_def && count($cards) > 1) $cards = array_reverse($cards, true);
 
@@ -423,6 +426,7 @@ if (count($recent) > $lib_recent_n) {
 $total_cards = count($cards);
 $pages = max(1, (int)ceil($total_cards / $per_page));
 if ($page > $pages) $page = $pages;
+if (function_exists('mc_perf_mark')) mc_perf_mark('sort'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 정렬·쪽 나누기 끝
 // ★ (2026-11-20 15:48, fix254) 읽는 중·최근 추가 줄을 보일지 — 거르기·검색 중엔 숨김, 1쪽(관리자 설정을 켜면 모든 쪽). 안 보이면 두 목록을 비워 아래 표지·작가 읽기(DB)에서 빼기(예전엔 2쪽 이후에도 안 보일 작품의 표지를 읽었음)
 $lib_rows_show = !$filtered && ($page === 1 || $lib_rows_all);
 if (!$lib_rows_show) { $reading = []; $recent = []; }
@@ -531,6 +535,7 @@ function lib_card($c, $compact = false) {
     echo '</div>';
 }
 if (!headers_sent()) header('Server-Timing: app;desc="browse";dur=' . round((microtime(true) - $_lib_t0) * 1000, 1)); // ★ (2026-10-29) 처리 시간(개발자 도구 → 네트워크 → 타이밍)
+if (function_exists('mc_perf_mark')) mc_perf_mark('card'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 보이는 카드 자료(표지·작가) 읽기 끝
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo get_html_lang(); ?>">
@@ -815,6 +820,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('l
 <?php endif; ?>
 <?php if (function_exists('mc_icons_script')) echo mc_icons_script(); /* ★ (2026-11-05 23:15) 아이콘 변환을 본문보다 먼저 시작 — 예전 이모지가 잠깐 보였다가 바뀌던 것(페이지 끝의 같은 스크립트는 다시 실행되지 않음) */ ?>
 </head>
+<?php if (function_exists('mc_perf_mark')) mc_perf_mark('head'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 화면 머리(스타일·스크립트) 끝 — 다음 out 은 본문 그리기 ?>
 <body>
 <div class="lib-wrap">
   <div class="lib-top">

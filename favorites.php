@@ -12,6 +12,7 @@
 
 require_once __DIR__ . "/bootstrap.php";
 handle_timeout_popup();  // ✅ 자동 로그아웃 메시지 처리 (다른 페이지와 동일)
+if (function_exists('mc_perf_mark')) mc_perf_mark('boot'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 시작·로그인·설정 읽기 끝
 
 $bidx = init_bidx();
 $_branding = load_branding();
@@ -89,6 +90,7 @@ foreach ($favorites_arr as $file_path => $fav_data) {
 
 $csrf_token = generate_csrf_token();
 $_kind_label = ['archive' => '📦', 'epub' => '📖', 'txt' => '📝', 'folder' => '📁'];
+if (function_exists('mc_perf_mark')) mc_perf_mark('data'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 즐겨찾기 목록 자료 끝
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo get_html_lang(); ?>">
@@ -286,6 +288,7 @@ if ($_mc_thumb_css !== ''): ?>
 <?php endif; ?>
 <?php if (function_exists('mc_icons_script')) echo mc_icons_script(); /* ★ (2026-11-05 23:15) 아이콘 변환을 본문보다 먼저 시작 — 예전 이모지가 잠깐 보였다가 바뀌던 것(페이지 끝의 같은 스크립트는 다시 실행되지 않음) */ ?>
 </head>
+<?php if (function_exists('mc_perf_mark')) mc_perf_mark('head'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 화면 머리 끝 — 다음 out 은 본문 그리기 ?>
 <body>
 <div class="fav-wrap">
   <div class="fav-head">

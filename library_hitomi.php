@@ -443,6 +443,7 @@ function mc_hm_bulk_run(PDO $db) {
             $b = mc_hm_bulk_get($db);
             $c = mc_hm_cfg($db);
             if (!$b['on'] || !$c['on']) { $more = false; if ($b['on']) mc_hm_bulk_on($db, false); break; }
+            if (function_exists('mc_lib_opc_hold') && mc_lib_opc_hold()) break; // ★ (2026-12-22 22:27) OPcache 초기화를 붙잡고 있으면 비켜 줌 — 켜진 채로 끝나 다음 화면 열기에서 남은 것부터 이어 감
             if (time() - (int)mc_lib_meta_get($db, 'hm_net_fail', '0') < 1800) { $more = false; break; } // 연결 안 됨 — 켜진 채로 30분 쉼(그 뒤 화면을 열면 이어 감)
             mc_lib_meta_set($db, 'hm_bulk_live', $tok . '|' . time());
             $r = mc_hm_auto_step($db, 200, 10, true); // 10초씩(진행 숫자·멈춤이 빨리 반영되게)

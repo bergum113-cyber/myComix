@@ -189,6 +189,13 @@ if ($auto_logout_enabled && $is_auto_logout_target && !$came_from_non_target && 
 if (empty($_SESSION['user_id']) && !isset($_SESSION['timeout_message']) && isset($_COOKIE['remember_token']) && function_exists('verify_remember_token')) { // ★ (2026-11-02 14:27) init.php 를 직접 열면 함수가 없어 500 이던 것
     $token = $_COOKIE['remember_token'];
     $user_id = verify_remember_token($token);
+    // ★ (2026-12-22 20:55 재점검) 로그인 기록(login.php ev:"login")과 같은 줄 — 목록 등을 바로 열어 로그인 유지 쿠키로 들어온 경우는 여기서 처리돼 기록이 없었음. 기록만(동작 그대로)
+    $__mc_al = function ($r) use ($user_id) {
+        if (!function_exists('mc_ev_log')) return;
+        mc_ev_log('login', ['how' => 'auto', 'r' => $r, 'uid' => substr(preg_replace('/[^A-Za-z0-9_.@\-]/', '', (string)$user_id), 0, 40), 'at' => basename((string)($_SERVER['SCRIPT_NAME'] ?? '')),
+            'https' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 1 : 0, 'ck' => isset($_COOKIE[session_name()]) ? 1 : 0, 'rk' => 1, 'ip' => (string)(filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: ''),
+            'ms' => round((microtime(true) - (float)($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true))) * 1000, 1)]);
+    };
     
     if ($user_id) {
         // 사용자 정보 확인
@@ -206,6 +213,7 @@ if (empty($_SESSION['user_id']) && !isset($_SESSION['timeout_message']) && isset
                 setcookie('remember_token', '', time() - 3600, '/', '', true, true);
                 if (empty($GLOBALS['_LANG']) && function_exists('init_language')) init_language(); // ★ (2026-10-30) 번역 먼저
                 $_SESSION['login_error'] = __('init_pending_approval');
+                $__mc_al('pending');
                 header("Location: ./login.php");
                 exit;
             }
@@ -225,6 +233,7 @@ if (empty($_SESSION['user_id']) && !isset($_SESSION['timeout_message']) && isset
                     setcookie('remember_token', '', time() - 3600, '/', '', true, true);
                     if (empty($GLOBALS['_LANG']) && function_exists('init_language')) init_language(); // 번역 먼저
                     $_SESSION['login_error'] = ($__sus['until'] !== '' ? __("init_account_suspended", $__sus['until']) : __('login_error_suspended_indef'));
+                    $__mc_al('suspended');
                     header("Location: ./login.php");
                     exit;
                 }
@@ -243,6 +252,7 @@ if (empty($_SESSION['user_id']) && !isset($_SESSION['timeout_message']) && isset
             $_SESSION['last_action'] = time();
             $_SESSION['auto_login'] = true; // 자동 로그인 표시
             $_SESSION['remember_me'] = true; // 비활동 자동 로그아웃 무시 플래그
+            $__mc_al('ok');
             
             // ✅ 캐시 플래그 초기화 - 새 만화 추가 시 캐시 갱신 보장
             unset($_SESSION['index_refreshed']);

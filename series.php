@@ -12,6 +12,7 @@
 $_lib_t0 = microtime(true);
 require_once __DIR__ . "/bootstrap.php";
 handle_timeout_popup();
+if (function_exists('mc_perf_mark')) mc_perf_mark('boot'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 시작·로그인·설정 읽기 끝
 require_once __DIR__ . "/library.php";
 require_once __DIR__ . "/library_hitomi.php"; // ★ (2026-12-17 11:17) 히토미 작품 정보(원제·원작·캐릭터·언어 표시, 관리자 가져오기)
 require_once __DIR__ . "/library_book.php";   // ★ (2026-12-17 13:18) 일반 책·소설 정보(그림·옮긴이·출판사·출간·ISBN 표시, 관리자 가져오기)
@@ -217,6 +218,7 @@ if (isset($_GET['same_more'])) {
 $status_label = ['completed' => __('lib_status_completed'), 'ongoing' => __('lib_status_ongoing'), 'hiatus' => __('lib_status_hiatus')];
 $csrf_token = generate_csrf_token();
 if (!headers_sent()) header('Server-Timing: app;desc="series";dur=' . round((microtime(true) - $_lib_t0) * 1000, 1)); // ★ (2026-10-29) 처리 시간(개발자 도구 → 네트워크 → 타이밍)
+if (function_exists('mc_perf_mark')) mc_perf_mark('data'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 작품·도서 목록·같은 작가·즐겨찾기 자료 끝
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo get_html_lang(); ?>">
@@ -700,6 +702,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
 <?php endif; ?>
 <?php if (function_exists('mc_icons_script')) echo mc_icons_script(); /* ★ (2026-11-05 23:15) 아이콘 변환을 본문보다 먼저 시작 — 예전 이모지가 잠깐 보였다가 바뀌던 것(페이지 끝의 같은 스크립트는 다시 실행되지 않음) */ ?>
 </head>
+<?php if (function_exists('mc_perf_mark')) mc_perf_mark('head'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 화면 머리 끝 — 다음 out 은 본문 그리기 ?>
 <body<?php if ($sr_cbg !== 'off') echo ' class="sr-cbg-' . $sr_cbg . '" style="' . htmlspecialchars($sr_cbg_st, ENT_QUOTES) . '"'; /* ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 · ★ (2026-12-18 00:29) 배경 조정 값 */ ?>>
 <div class="lib-wrap<?php if ($sr_cbg === 'full') echo ' dark-mode'; /* ★ (2026-12-15 16:41) 위아래 전체 폭 = 본문 칸 전체를 다크 규칙으로 */ ?>">
 <?php if ($sr_cbg === 'full'): ?><div class="sr-cbgp" aria-hidden="true"><i></i></div><b class="sr-cbgmk" aria-hidden="true"></b><?php endif; /* ★ (2026-12-19 01:46, 펜닐 요청 — FileStation '상세 배경 조정'처럼) 어두운 막 — 그림 층 바로 위 */ // ★ (2026-12-15 16:41) 본문 칸 밖 → 안 맨 앞으로 옮김 ?>

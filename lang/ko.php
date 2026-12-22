@@ -1323,7 +1323,7 @@ return [
     'adm_cfg_viewed_mark' => '최근 본 항목 강조 시간(초)', // ★ (2026-11-02 09:11)
     'adm_cfg_viewed_mark_help' => '만화·폴더를 열었다가 뒤로가기로 목록에 돌아오면 방금 본 항목이 테두리로 강조됩니다(즐겨찾기·북마크·자동저장 목록도 동일). 이 강조를 몇 초 동안 유지할지 정합니다. 0 = 계속 유지 (기본: 2초)',
     'adm_cfg_upload_ext' => '업로드 허용 확장자', // fix199
-    'adm_cfg_upload_ext_help' => '여기 적은 확장자만 업로드할 수 있습니다(쉼표나 빈칸으로 구분). 비우고 저장하면 기본값으로 돌아갑니다. php 등 서버에서 실행될 수 있는 확장자는 적어도 항상 막습니다.', // fix199
+    'adm_cfg_upload_ext_help' => '여기 적은 확장자만 업로드할 수 있습니다(쉼표나 빈칸으로 구분). 비우고 저장하면 지원하는 형식 전체로 돌아갑니다. myComix가 지원하지 않는 형식(php, html, js, svg, exe 등)은 적어도 항상 막습니다.', // fix199
     'adm_cfg_upload_dup' => '같은 이름 파일이 있을 때', // fix199
     'adm_cfg_upload_dup_rename' => '이름 바꿔 저장 — 이름 (1).zip (기본)', // fix199
     'adm_cfg_upload_dup_skip' => '건너뛰기 — 있는 파일 그대로', // fix199

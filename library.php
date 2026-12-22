@@ -2229,6 +2229,16 @@ function mc_lib_watch_want(PDO $db) {
     } catch (\Throwable $e) { error_log('[library_watch] want: ' . $e->getMessage()); }
     return false;
 }
+/**
+ * ★ (2026-12-22 22:27, 펜닐 요청 — 'PHP OPcache 비활성화 원인') OPcache 초기화가 예약됐는데 이 요청이 붙잡고 있는지
+ *   OPcache 는 캐시를 쓰던 요청이 모두 끝나야 비우고 다시 켜짐. 지킴이·끝까지 받기는 몇 시간씩 도는 요청이라, 도는 중에 어느 사이트든 opcache_reset(Rhymix 캐시 재생성 등)을 하면 서버 전체의 OPcache 가 계속 꺼져 있었음(재현함)
+ *   opcache_enabled 는 이 요청이 시작될 때 켜져 있었는지 — 꺼진 뒤 시작한 요청은 붙잡지 않으므로 false(그런 지킴이는 그대로 돌아도 됨)
+ */
+function mc_lib_opc_hold() {
+    if (!function_exists('opcache_get_status')) return false;
+    $s = @opcache_get_status(false);
+    return is_array($s) && !empty($s['opcache_enabled']) && !empty($s['restart_pending']);
+}
 /** 지킴이 돌기 — 응답을 먼저 보낸(mc_lib_detach_json) 요청에서만 부름. 다른 지킴이가 살아 있으면 바로 끝 */
 function mc_lib_watch() {
     $db = mc_lib_db();
@@ -2252,6 +2262,7 @@ function mc_lib_watch() {
             @set_time_limit(120);
             if (!$mine()) break; // 오래 걸린 일(스캔·끝까지 받기) 사이 다른 지킴이가 이어받음
             if ($sigf() !== $sig0) break; // 설정·소스가 바뀜
+            if (mc_lib_opc_hold()) break; // ★ (2026-12-22 22:27) OPcache 초기화를 붙잡고 있으면 비켜 줌 — 다음 화면 열기에서 다시 시작
             if (!mc_lib_watch_want($db)) break;
             $beat();
             mc_lib_meta_set($db, 'auto_watch_chk', (string)time()); // ★ (2026-12-19 01:46, 펜닐 요청) 마지막으로 확인한 때(작품 정보 가져오기 창 자동 줄에 보임)
@@ -2278,7 +2289,7 @@ function mc_lib_watch() {
             // 쉬기 — 30초마다 신호(살아 있음)·이어받혔는지 확인
             for ($t = 0; $t < $wait; $t += 30) {
                 @set_time_limit(120);
-                if (!$mine() || $sigf() !== $sig0) break 2;
+                if (!$mine() || $sigf() !== $sig0 || mc_lib_opc_hold()) break 2; // ★ (2026-12-22 22:27) opc_hold 추가
                 $beat();
                 sleep(min(30, $wait - $t));
             }

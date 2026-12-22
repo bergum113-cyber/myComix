@@ -14,6 +14,7 @@ $_start_time = microtime(true);
 
 require_once __DIR__ . "/bootstrap.php";
 require_once __DIR__ . "/search_translate.php"; // ★ (2026-11-06 08:10) 한영 검색어 연결 함수(관리 화면 미리보기와 같은 것)
+$__mc_pm = ['boot' => microtime(true)]; // ★ (2026-12-21 21:06, 펜닐 요청 — 간헐적으로 느린 목록을 잡게 구간별 시간을 src/perf 기록에) — 시작·로그인·설정 읽기 끝
 
 // ===== upload_tmp 오래된 임시파일 자동 정리 (1시간 초과) =====
 $_uploadTmpDir = __DIR__ . '/src/upload_tmp';
@@ -1502,6 +1503,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['profile_action']) && 
 }
 ?>
 <?php
+$__mc_pm['pre'] = microtime(true); // ★ (2026-12-21 21:06) 구간: 업로드 임시파일 정리·AJAX 처리 확인 끝
 // ===== 캐시 재생성 처리 (HTML 출력 전에 위치) =====
 // ✅ rebuild_folder_caches() 함수는 cache_util.php에서 제공
 // ✅ POST 방식 + CSRF 토큰 검증으로 보안 강화
@@ -3308,6 +3310,7 @@ if (isset($_SESSION['user_id']) && mc_bg_due()): ?>
 
 <?php
 
+$__mc_pm['bg'] = microtime(true); // ★ (2026-12-21 21:06) 구간: 캐시 재생성·배경 갱신 확인 끝
 // ===== 통합 권한 파일 로드 =====
 $permissions_file = "./src/folder_permissions.json";
 
@@ -3486,6 +3489,7 @@ if (get_param('make_index', 'string') === '1' && isset($_SESSION['user_id'])) {
 }
 
 
+$__mc_pm['dir'] = microtime(true); // ★ (2026-12-21 21:06) 구간: 권한·주소 값·폴더 찾기 끝
 // ✅ 폴더 목록 조회 (admin 폴더 브라우저용)
 // ★ (2026-10-30) 관리자 폴더 탐색용 — 권한과 상관없이 폴더 이름을 돌려주므로 관리자만
 if (get_param('get_folders', 'string') === '1' && isset($_SESSION['user_id']) && $is_admin) {
@@ -6233,6 +6237,7 @@ function show_search_results($q, $translated_q = [], $reverse_translated_q = [])
 }
 // 검색어 포함된 전체 폴더 검색 //
 
+$__mc_pm['mid'] = microtime(true); // ★ (2026-12-21 21:06) 구간: 관리 요청 확인·검색(검색할 때만) 끝
 // ★ (2026-10-30) 폴더를 못 읽는 경우에도 아래 출력부가 정의 안 된 변수 경고 없이 빈 목록으로 그려지게
 $file_list = $jpg_list = $dir_list = $title_list = [];
 $dirinfo = [];
@@ -6989,12 +6994,14 @@ if (!$_mc_root_view && !(isset($is_root) && $is_root == true)) {
     for ($i = 1; $i < count($_mc_arr) - 1; $i++) $_mc_up .= "/" . $_mc_arr[$i];
     $_mc_up_url = 'index.php?dir=' . encode_url($_mc_up) . '&page=' . validate_page(get_param('uppage', 'int', 0)) . $bidx_param;
 }
+$__mc_pm['list'] = microtime(true); // ★ (2026-12-21 21:06) 구간: 목록 캐시 읽기·만들기(read_ms·build_ms 포함)·정렬 끝
 // ★ (2026-12-20 12:54, 펜닐 '폴더 표지([cover].jpg)가 있으면 갱신이 안 되던 것 개선') 자동 표지가 지금 이름 순 첫 책을 따라가게 — 열 때 한 번(첫 책 썸네일이 이미 있으면 이 화면부터),
 //   화면을 다 그린 뒤 한 번 더(이번에 새로 넣은 첫 책의 썸네일이 목록을 그리며 만들어졌으면 — 위 폴더 카드·다음 화면부터)
 if (!empty($getdir) && trim((string)$getdir, '/') !== '' && function_exists('mc_folder_cover_follow') && is_dir($dir)) {
     try { mc_folder_cover_follow($dir); } catch (\Throwable $e) {}
     $__mc_cf_dir = $dir; register_shutdown_function(function () use ($__mc_cf_dir) { try { mc_folder_cover_follow($__mc_cf_dir); } catch (\Throwable $e) {} });
 }
+$__mc_pm['cover'] = microtime(true); // ★ (2026-12-21 21:06) 구간: 폴더 표지 따라가기 끝
 $_mc_cover_shown = ($use_cover == "y" && !empty($getdir) && is_file($dir . "/[cover].jpg"));
 $_mc_cover_url = $_mc_cover_shown ? 'thumb.php?file=' . encode_url($getdir) . '&type=cover&v=' . (int)@filemtime($dir . "/[cover].jpg") . $bidx_param : ''; // ★ (2026-11-04 09:44) 표지를 바꾸면 주소가 바뀌어 브라우저가 옛 그림(하루 캐시)을 쓰지 않게
 $_mc_up_key = ($_mc_up_url === '') ? '' : ((int)$current_bidx . '|' . trim((string)$_mc_up, '/')); // ★ (2026-11-08 fix80) 위 폴더의 위치 기억 열쇠(콘텐츠 폴더 번호|폴더)
@@ -10365,7 +10372,13 @@ function escapeHtml(str) {
 if (function_exists('mc_perf_script')) echo mc_perf_script('index', ['bidx' => (int)($current_bidx ?? 0), 'dir' => mb_substr((string)($getdir ?? ''), 0, 200), 'q' => (isset($q) && $q !== '') ? 1 : 0,
     'cache' => (string)($_cache_debug ?? ''), 'read_ms' => (float)($_time_cache_read ?? 0), 'build_ms' => (float)($_time_build ?? 0),
     'cards_ms' => isset($_t_cards) ? round((microtime(true) - $_t_cards) * 1000, 1) : 0, 'gen_ms' => isset($_start_time) ? round((microtime(true) - $_start_time) * 1000, 1) : 0,
-    'folders' => count($dir_list ?? []) + count($title_list ?? []), 'files' => (int)($real_file_count ?? 0), 'mobile' => !empty($is_mobile) ? 1 : 0]); ?>
+    'folders' => count($dir_list ?? []) + count($title_list ?? []), 'files' => (int)($real_file_count ?? 0), 'mobile' => !empty($is_mobile) ? 1 : 0]
+    // ★ (2026-12-21 21:06, 펜닐 요청) 구간별 시간(ms) — wait: 요청이 서버에 온 뒤 이 파일이 시작되기까지(아파치 대기) / seg: boot 시작·로그인·설정, pre 업로드 임시파일 정리·AJAX 확인, bg 캐시 재생성·배경 갱신 확인, dir 권한·폴더 찾기, mid 관리 요청·검색, list 목록 캐시(읽기·만들기·정렬), cover 폴더 표지 따라가기, head 화면 머리·사이드바 그리기, cards 카드 그리기~끝
+    + (function () use ($_start_time) { $pm = $GLOBALS['__mc_pm'] ?? []; if (!is_array($pm) || !isset($_start_time)) return [];
+        if (isset($GLOBALS['_t_cards'])) $pm['head'] = $GLOBALS['_t_cards']; $pm['cards'] = microtime(true);
+        $seg = []; $prev = (float)$_start_time; foreach ($pm as $k => $t) { $t = (float)$t; if ($t < $prev) continue; $seg[$k] = round(($t - $prev) * 1000, 1); $prev = $t; }
+        $w = isset($_SERVER['REQUEST_TIME_FLOAT']) ? round(((float)$_start_time - (float)$_SERVER['REQUEST_TIME_FLOAT']) * 1000, 1) : null;
+        return ['wait_ms' => $w, 'seg' => $seg]; })()); ?>
 
 <!-- ✅ 내 정보 모달 -->
 <style>

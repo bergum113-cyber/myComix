@@ -2110,6 +2110,42 @@ function mc_ev_log($ev, array $d = []) {
     mc_perf_write(['k' => 'e', 'ev' => (string)$ev, 'user' => preg_replace('/[^a-zA-Z0-9_]/', '', (string)($_SESSION['user_id'] ?? '')), 'dev' => $dev, 'os' => $os, 'br' => $br] + $d);
 }
 /** 페이지 끝에서 부름: 서버 기록(요청이 끝날 때 전체 시간 포함)을 남기고, 브라우저 쪽 측정을 보내는 짧은 스크립트를 돌려줌 */
+// ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로 잡을 수 있게') 구간 시각 표시 — 화면이 큰 단계가 끝날 때 mc_perf_mark('이름') 한 줄. 아래 mc_perf_script 가 seg(구간별 ms)로 남김(index.php 는 자체 seg 를 넘겨 그대로)
+function mc_perf_mark($name) {
+    if (!isset($GLOBALS['__mc_pm2']) || !is_array($GLOBALS['__mc_pm2'])) $GLOBALS['__mc_pm2'] = [];
+    $GLOBALS['__mc_pm2'][(string)$name] = microtime(true);
+}
+/** 시작 시각부터 표시한 구간까지 ms — [wait_ms, seg] (표시가 없으면 seg 는 빈 배열) */
+function mc_perf_marks_now() {
+    $t0 = (float)($GLOBALS['__mc_pt0'] ?? 0); if ($t0 <= 0) return [null, []];
+    $rq = (float)($_SERVER['REQUEST_TIME_FLOAT'] ?? $t0);
+    $seg = []; $prev = $t0;
+    foreach ((array)($GLOBALS['__mc_pm2'] ?? []) as $k => $t) { $t = (float)$t; if ($t < $prev) continue; $seg[$k] = round(($t - $prev) * 1000, 1); $prev = $t; }
+    if ($seg) $seg['out'] = round((microtime(true) - $prev) * 1000, 1); // 마지막 표시부터 지금(화면 나머지 그리기)
+    return [round(max(0, $t0 - $rq) * 1000, 1), $seg];
+}
+/** PHP 가 도중에 죽은 요청(치명 오류·시간 초과·메모리 초과)도 속도 기록에 k:"s" fatal 한 줄 — 같은 조건(src/perf 폴더 있음·속도 기록 켬) */
+function mc_perf_fatal_watch() {
+    static $on = false; if ($on) return; $on = true;
+    register_shutdown_function(function () {
+        try {
+            $e = error_get_last();
+            if (!$e || !in_array((int)$e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR, E_RECOVERABLE_ERROR], true)) return;
+            if (!function_exists('mc_perf_enabled') || !mc_perf_enabled()) return;
+            list($dev, $os, $br) = mc_perf_device((string)($_SERVER['HTTP_USER_AGENT'] ?? ''));
+            list($w, $seg) = mc_perf_marks_now();
+            $rq = (float)($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
+            $rec = ['k' => 's', 'page' => preg_replace('/[^a-z_]/', '', strtolower(basename((string)($_SERVER['SCRIPT_NAME'] ?? ''), '.php'))),
+                    'user' => preg_replace('/[^a-zA-Z0-9_]/', '', (string)($_SESSION['user_id'] ?? '')), 'dev' => $dev, 'os' => $os, 'br' => $br,
+                    'uri' => substr((string)($_SERVER['REQUEST_URI'] ?? ''), 0, 300),
+                    'fatal' => mb_substr(basename((string)$e['file']) . ':' . (int)$e['line'] . ' ' . preg_replace('/[\x00-\x1F\x7F]/u', ' ', (string)$e['message']), 0, 300),
+                    'ms' => round((microtime(true) - $rq) * 1000, 1), 'mem_mb' => round(memory_get_peak_usage(true) / 1048576, 1)];
+            if ($w !== null) $rec['wait_ms'] = $w;
+            if ($seg) $rec['seg'] = $seg;
+            mc_perf_write($rec);
+        } catch (\Throwable $__e) {}
+    });
+}
 function mc_perf_script($page, array $extra = []) {
     if (!mc_perf_enabled() || empty($_SESSION['user_id'])) return '';
     $rid = mc_perf_rid();
@@ -2117,6 +2153,8 @@ function mc_perf_script($page, array $extra = []) {
     list($dev, $os, $br) = mc_perf_device($ua);
     $base = ['k' => 's', 'rid' => $rid, 'page' => (string)$page, 'user' => preg_replace('/[^a-zA-Z0-9_]/', '', (string)$_SESSION['user_id']),
              'dev' => $dev, 'os' => $os, 'br' => $br, 'uri' => substr((string)($_SERVER['REQUEST_URI'] ?? ''), 0, 300)] + $extra;
+    // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로 잡을 수 있게') 구간 표시(mc_perf_mark)가 있는 화면은 wait_ms·seg·gen_ms 를 함께(화면이 직접 넘긴 값이 있으면 그것을 씀 — index.php)
+    if (!isset($base['seg'])) { list($__w, $__seg) = mc_perf_marks_now(); if ($__seg) { $base['seg'] = $__seg; $base['gen_ms'] = round(array_sum($__seg), 1); } if ($__w !== null && !isset($base['wait_ms'])) $base['wait_ms'] = $__w; }
     if (!empty($_SERVER['HTTP_X_MC_REFRESH'])) $base['xr'] = 1; // ★ (2026-11-03 20:58) 뒤로가기 뒤 화면이 몰래 다시 받은 요청(브라우저 측정 짝 없음) — 통계에서 거를 수 있게
     $t0 = (float)($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
     register_shutdown_function(function () use ($base, $t0, $ua) {
@@ -2645,7 +2683,9 @@ function mc_folder_cover_follow($dir) {
     $c = (string)@file_get_contents($cf);
     if ($c === '' || $c === $t1) { if (isset($memo[$dir])) { unset($memo[$dir]); @file_put_contents($mf, json_encode($memo, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX); } return false; }
     $auto = false;
-    for ($i = 1, $n = count($arcs); $i < $n; $i++) {
+    // ★ (2026-12-21 21:18, 펜닐 제보 — 출사모음(480권) 처음 열 때 10.9초) 비교는 앞 30권까지만(thumb.php 폴더 표지 판단과 같은 규칙).
+    //   전에는 나머지 책을 전부 읽어 하드디스크에서 책 1권당 약 20ms(출사모음 479권 ≈ 10.7초, AV유출사진 28권 ≈ 0.54초 — src/perf 기록으로 확인)
+    for ($i = 1, $n = min(count($arcs), 31); $i < $n; $i++) {
         $jp = get_cache_json_path($dir . '/' . $arcs[$i]);
         if (is_file($jp) && $thumb($jp) === $c) { $auto = true; break; }
     }

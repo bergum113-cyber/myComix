@@ -35,6 +35,9 @@
 // ============================================================
 // 이미 로드되었는지 확인 (중복 로드 방지)
 // ============================================================
+// ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로 잡을 수 있게') 화면 처리 시작 시각 — 속도 기록의 wait_ms(아파치 대기)·구간 시간(seg) 기준(function.php mc_perf_mark·mc_perf_script)
+if (!isset($GLOBALS['__mc_pt0'])) $GLOBALS['__mc_pt0'] = microtime(true);
+
 if (defined('MYCOMIX_BOOTSTRAP_LOADED')) {
     return;
 }
@@ -63,6 +66,7 @@ require_once __DIR__ . '/i18n.php';
 
 // 3. 유틸리티 함수
 require_once __DIR__ . '/function.php';
+if (function_exists('mc_perf_fatal_watch')) mc_perf_fatal_watch(); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로 잡을 수 있게') PHP 가 도중에 죽은 요청(치명 오류·시간 초과)도 src/perf 에 한 줄
 
 // 4. 초기화 (세션, 보안 헤더, 자동 로그인)
 // ※ config.php, security_helpers.php가 이미 로드된 상태

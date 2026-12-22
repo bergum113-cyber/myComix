@@ -12,6 +12,7 @@ define('THEME_0_DEFAULT_BG', '/9j/4AAQSkZJRgABAgEASABIAAD/4gJASUNDX1BST0ZJTEUAAQ
 
 // ✅ LOGIN_PAGE 상수 정의 (init.php에서 로그인 체크 건너뜀)
 define('LOGIN_PAGE', true);
+$__mc_lg_t0 = microtime(true); // ★ (2026-12-21 22:15, 펜닐 요청) 로그인 기록의 걸린 시간 재기 시작(아래 ev:"login")
 
 if (!headers_sent()) { ob_start(); }
 session_cache_limiter('nocache');
@@ -25,6 +26,51 @@ require_once __DIR__ . '/bootstrap.php';
 // ✅ IP 차단 및 브루트포스 방지
 require_once __DIR__ . '/ip_block.php';
 $ipBlocker = new IPBlocker();
+// ★ (2026-12-21 21:41, 펜닐 요청 — 시크릿 창에서 처음 로그인이 안 되던 것을 잡게 '로그에 다 추가') 로그인 결과를 src/perf/날짜.log 에 k:"e" ev:"login" 한 줄
+//   동작은 그대로 — 요청이 끝날 때(되돌린 주소·남긴 안내 문구·로그인 여부를 보고) 결과만 적음. 비밀번호·OTP 는 적지 않음. 조건은 속도 기록과 같음(src/perf 폴더 있음·관리자 '속도 기록' 켬)
+//   how: login(아이디·비밀번호) / 2fa(인증 코드) / auto(로그인 유지 쿠키) · r: ok 성공, 2fa_wait 인증 코드 화면으로, cross_site 다른 사이트에서 보낸 요청이라 되돌림(안내 없음),
+//   empty·not_found·wrong_password·pending·suspended·no_user_file 안내 문구대로, 2fa_bad·2fa_expired·2fa_timeout, auto_bad 쿠키가 맞지 않음, blocked 잠금 화면(무차별 대입), other 그 밖
+//   함께: sfs(브라우저가 알려 준 요청 출처 Sec-Fetch-Site) · https · ck(요청에 세션 쿠키가 있었는지) · rk(로그인 유지 쿠키) · ip · code(응답 코드) · to(되돌린 주소)
+$__mc_lg_how = (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && in_array($_POST['mode'] ?? '', ['login', '2fa_verify'], true)) ? (($_POST['mode'] === 'login') ? 'login' : '2fa')
+    : ((empty($_SESSION['user_id']) && !empty($_COOKIE['remember_token']) && !(isset($_GET['mode']) && in_array($_GET['mode'], ['logout', 'logout_all'], true))) ? 'auto' : '');
+if ($__mc_lg_how !== '' && function_exists('mc_ev_log')) {
+    $__mc_lg_id = ($__mc_lg_how === 'login') ? (is_string($_POST['id'] ?? '') ? ($_POST['id'] ?? '') : '') : (($__mc_lg_how === '2fa') ? (string)($_SESSION['2fa_user_id'] ?? '') : '');
+    $__mc_lg_e0 = (string)($_SESSION['login_error'] ?? ''); $__mc_lg_e20 = (string)($_SESSION['2fa_error'] ?? ''); // 요청 전에 남아 있던 안내(앞 시도 것)는 이번 결과로 보지 않게
+    register_shutdown_function(function () use ($__mc_lg_how, $__mc_lg_id, $__mc_lg_e0, $__mc_lg_e20) {
+        try {
+            $to = ''; foreach (headers_list() as $__h) { if (stripos($__h, 'Location:') === 0) $to = trim(substr($__h, 9)); }
+            $err = (string)($_SESSION['login_error'] ?? ''); $err2 = (string)($_SESSION['2fa_error'] ?? '');
+            // ★ (2026-12-22 20:55 재점검) 로그인·인증 코드는 실패하면 늘 문구를 새로 남기므로(다른 사이트 요청·잠금 화면은 아래에서 먼저 가름) 앞 시도와 문구가 같아도 이번 결과 — 전엔 같은 실패가 연달아 오면 두 번째가 other 로 적혔음
+            if ($__mc_lg_how === 'auto') { if ($err === $__mc_lg_e0) $err = ''; if ($err2 === $__mc_lg_e20) $err2 = ''; }
+            $uid = (string)($_SESSION['user_id'] ?? '');
+            $r = 'other';
+            if ($__mc_lg_how === 'login' && ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site' && $to !== '') $r = 'cross_site';
+            elseif ($uid !== '' && stripos($to, 'index.php') === 0) $r = 'ok';
+            elseif ($to === '' && $uid === '' && $__mc_lg_how !== 'auto') $r = 'blocked';
+            elseif (stripos($to, 'mode=2fa') !== false && $err2 === '' && $__mc_lg_how === 'login') $r = '2fa_wait';
+            elseif ($err2 !== '' && $__mc_lg_how === '2fa' && stripos($to, 'mode=2fa') !== false) $r = '2fa_bad';
+            elseif ($err !== '') {
+                foreach (['login_error_empty' => 'empty', 'login_error_not_found' => 'not_found', 'login_error_wrong_password' => 'wrong_password', 'login_error_pending' => 'pending',
+                          'login_error_suspended_indef' => 'suspended', 'login_error_no_user_file' => 'no_user_file', '2fa_error_expired' => '2fa_expired', '2fa_error_timeout' => '2fa_timeout'] as $__k => $__v) {
+                    if (function_exists('__') && $err === __($__k)) { $r = $__v; break; }
+                }
+                if ($r === 'other' && function_exists('__') && strpos($err, (string)strstr(__('login_error_suspended', "\x01"), "\x01", true)) === 0) $r = 'suspended';
+            }
+            elseif ($__mc_lg_how === 'auto' && $uid === '') $r = 'auto_bad';
+            elseif ($__mc_lg_how === 'auto' && $uid !== '') $r = 'ok';
+            $d = ['how' => $__mc_lg_how, 'r' => $r, 'id' => substr(preg_replace('/[^A-Za-z0-9_.@\-]/', '', $__mc_lg_id), 0, 40), 'to' => substr(preg_replace('/[^A-Za-z0-9_.\/=?&%\-]/', '', $to), 0, 80),
+                  'code' => (int)http_response_code(), 'sfs' => substr(preg_replace('/[^a-z\-]/', '', (string)($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')), 0, 12),
+                  'https' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 1 : 0, 'ck' => isset($_COOKIE[session_name()]) ? 1 : 0, 'rk' => isset($_COOKIE['remember_token']) ? 1 : 0,
+                  'ip' => (string)(filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: '')];
+            // ★ (2026-12-21 22:15, 펜닐 요청 '로그인 기록에 걸린 시간도') ms: 요청이 서버에 온 뒤 끝날 때까지 / wait_ms: 이 파일이 시작되기까지(아파치 대기) / php_ms: 이 파일 처리(로그인·나라 조회·기록 쓰기 등)
+            $__now = microtime(true); $__t0 = (float)($GLOBALS['__mc_lg_t0'] ?? $__now); $__rq = (float)($_SERVER['REQUEST_TIME_FLOAT'] ?? $__t0);
+            $d['ms'] = round(($__now - $__rq) * 1000, 1); $d['wait_ms'] = round(max(0, $__t0 - $__rq) * 1000, 1); $d['php_ms'] = round(($__now - $__t0) * 1000, 1);
+            if ($r === 'other' && $err !== '') $d['msg'] = mb_substr(preg_replace('/[\x00-\x1F\x7F]/u', '', $err), 0, 60);
+            if ($uid !== '') $d['uid'] = substr(preg_replace('/[^A-Za-z0-9_.@\-]/', '', $uid), 0, 40);
+            mc_ev_log('login', $d);
+        } catch (\Throwable $__e) {}
+    });
+}
 // ★ (2026-11-02 09:07) 로그인·가입·찾기 입력은 문자열만(id[]=… 처럼 배열이 오면 trim 등에서 500)
 foreach (['mode', 'id', 'pass', 'pass_confirm', 'email', 'group', 'otp_code', 'agree_terms', 'remember_me', 'csrf_token'] as $_pk) {
     if (isset($_POST[$_pk]) && !is_string($_POST[$_pk])) $_POST[$_pk] = '';

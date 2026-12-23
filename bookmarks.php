@@ -199,6 +199,7 @@ if (function_exists('mc_perf_mark')) mc_perf_mark('data'); // ★ (2026-12-21 22
 <style>
   body { background:#f5f6f8; }
   .bm-wrap { max-width:1200px; margin:0 auto; padding:10px 12px 40px; }
+  @media (max-width:768px) and (orientation:portrait), (max-height:500px) and (orientation:landscape) and (pointer:coarse) { .bm-wrap { padding-bottom:126px; } } /* ★ (2026-12-23 12:25, 펜닐 제보) 폰 세로 — 브라우저 아래 막대(약 68px)가 떠도 쪽 번호가 가려지지 않게(폴더 목록과 같은 여유 약 126px) · ★ (2026-12-23 12:54, 펜닐 요청) 폰 가로도 같게(PC·태블릿은 그대로) */
   .bm-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; }
   .bm-head h1 { font-size:1.3rem; margin:0; flex:1 1 auto; white-space:nowrap; }
   .bm-h1-ico { color:#3c4043; vertical-align:-3px; margin-right:2px; }

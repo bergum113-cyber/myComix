@@ -553,6 +553,7 @@ if (function_exists('mc_perf_mark')) mc_perf_mark('card'); // ★ (2026-12-21 22
   body { background:#f5f3ef; }
   html { touch-action:manipulation; } /* ★ (2026-11-19 11:11, 펜닐 제보 — fix242) 폰에서 빠르게 두 번 누르면 '두 번 탭 확대'로 받아 확대·늦게 열림 — 두 번 탭 확대만 끔(두 손가락 확대·스크롤은 그대로) */
   .lib-wrap { max-width:1200px; margin:0 auto; padding:10px 12px 60px; }
+  @media (max-width:768px) and (orientation:portrait), (max-height:500px) and (orientation:landscape) and (pointer:coarse) { .lib-wrap { padding-bottom:106px; } } /* ★ (2026-12-23 12:25, 펜닐 제보) 폰 세로 — 브라우저 아래 막대(약 68px)가 떠도 쪽 번호가 가려지지 않게(폴더 목록과 같은 여유 약 126px) · ★ (2026-12-23 12:54, 펜닐 요청) 폰 가로도 같게(PC·태블릿은 그대로) */
   .lib-top { display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
   .lib-top h1 { font-size:1.3rem; margin:0; flex:1 1 auto; }
   .lib-filter { display:flex; flex-wrap:wrap; gap:6px; align-items:center; background:#fff; border-radius:8px; padding:10px; box-shadow:0 1px 4px rgba(0,0,0,.08); }

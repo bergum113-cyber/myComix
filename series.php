@@ -236,7 +236,6 @@ if (function_exists('mc_perf_mark')) mc_perf_mark('data'); // ★ (2026-12-21 22
   body { background:#f5f3ef; }
   html { touch-action:manipulation; } /* ★ (2026-11-19 11:11, 펜닐 제보 — fix242) 폰에서 권을 빠르게 두 번 누르면(고르기→열기) 브라우저가 '두 번 탭 확대'로 받아 화면이 확대되거나 늦게 열렸음 — 두 번 탭 확대만 끔(두 손가락 확대·스크롤은 그대로) */
   .lib-wrap { max-width:1200px; margin:0 auto; padding:10px 12px 60px; }
-  @media (max-width:768px) and (orientation:portrait), (max-height:500px) and (orientation:landscape) and (pointer:coarse) { .lib-wrap { padding-bottom:106px; } } /* ★ (2026-12-23 12:25, 펜닐 제보) 폰 세로 — 브라우저 아래 막대(약 68px)가 떠도 마지막 줄이 가려지지 않게(폴더 목록과 같은 여유 약 126px) · ★ (2026-12-23 12:54, 펜닐 요청) 폰 가로도 같게(PC·태블릿은 그대로) */
   .lib-top { display:flex; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
   .lib-top .spacer { flex:1 1 auto; }
   .sr-head { display:flex; gap:20px; align-items:flex-start; background:#fff; border-radius:8px; padding:16px; box-shadow:0 1px 4px rgba(0,0,0,.08); }
@@ -569,6 +568,12 @@ if (function_exists('mc_perf_mark')) mc_perf_mark('data'); // ★ (2026-12-21 22
     html[data-cbg-small] body.sr-cbg-full .sr-cbg::before { position:fixed; right:auto; width:calc(var(--cbg-w, 100vw) + 80px); height:calc(var(--cbg-hb, var(--cbg-h, 100vh)) + 100px); }
     html[data-cbg-small] body.sr-cbg-full .sr-fix:not(.is-on) > .sr-cbg::before { display:none; }
   }
+  /* ★ (2026-12-24 13:02) 원래 크기 그림 아래를 흐리게 채울 때(위 스크립트 data-cbg-ext: t = 세로 화면, w = 넓은 화면): '흐림'만큼 그림 층이 위로 밀려 이음매에 어두운 띠가 생기던 것 → 그림 끝과 흐린 층을 흐림 값에 맞춤. 세로는 양옆을 흐리지 않고 아래만 */
+  html[data-cbg-ext=t] .sr-cbg:not(#_), html[data-cbg-ext=t] .sr-cbgp:not(#_) { --cbg-iw:300vw; --cbg-ih:calc(var(--cbg-o) + 2 * var(--cbg-bx, 0px)); }
+  html[data-cbg-ext=w] .sr-cbg:not(#_), html[data-cbg-ext=w] .sr-cbgp:not(#_) { --cbg-ih:calc(var(--cbg-o) + var(--cbg-bx, 0px)); }
+  html[data-cbg-ext] .sr-cbgp:not(#_)::before { top:calc(-40px - var(--cbg-bx, 0px)); height:calc(var(--cbg-h, 100vh) + 80px + var(--cbg-bx, 0px)); }
+  html[data-cbg-tint] body.sr-cbg-full:not(#_) { background:var(--cbg-tint) !important; } /* ★ (2026-12-24 23:11) 폰·태블릿: 페이지 바깥 색(위 스크립트 tint) */
+  html[data-cbg-tint] .sr-cbgp { background:#121212; }
   /* ★ (2026-12-15 20:44, 펜닐 제보 — 도서 목록(목록 보기)에 검은색) 위아래 전체 폭에서 목록 보기 줄 바탕 #1e1e1e → 반투명, 파일 이름 #999 → 밝게 */
   body.sr-cbg-full .vols-list .vol { background:transparent; border-color:transparent; } /* ★ (2026-12-15 21:17, 펜닐 요청) 위아래 전체 폭: 도서 목록(목록 보기) 줄의 바탕·테두리 빼기(선 두께는 남겨 크기·위치 그대로, 고른·본·마우스 표시는 그대로) — 20:44 판의 반투명 바탕 대신 */
   body.sr-cbg-full .vols-list a .vol-file:not(#_) { color:#cfcfcf !important; } /* ★ (2026-12-15 20:47) css/darkmode.css 의 '.dark-mode a .vol-file:not(#_)' (#9aa0a6 !important) 가 이겨 안 바뀌었음 */
@@ -622,6 +627,7 @@ if (function_exists('mc_perf_mark')) mc_perf_mark('data'); // ★ (2026-12-21 22
 <?php // ★ (2026-10-31) 관리자 '라이브러리' 썸네일 크기(없으면 예전처럼 '즐겨찾기 책장' 값) — 정수 px만 들어감
 $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('series') : ''; if ($_mc_thumb_css !== ''): ?>
 <style id="mcThumbLayout"><?php echo $_mc_thumb_css; ?></style>
+<?php endif; ?>
 <style id="srHeadFit">
   <?php echo mc_lib_tag_sx_css(); /* ★ (2026-12-18 16:04, 펜닐 제보) 태그 ♀·♂ 를 글꼴과 상관없는 그림으로 — 줄 맞춤 */ ?>
   /* ★ (2026-12-18 13:59, 펜닐 요청 "정보가 들어가니 상세가 차지하는 게 엄청 늘어 PC·모바일에서 부담 — 상세 위쪽을 줄이고 해상도별 크기 고정")
@@ -700,7 +706,6 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
      폰 세로(표지 옆 단추) 밖: 단추 줄을 작가·그룹·태그 값(칩)이 시작하는 세로선에 맞춤. 그 선은 항목 이름 폭(언어별로 다름)에 따라 정해져 아래 스크립트가 재서 --sr-ddx 로 줌(없으면 예전처럼 왼쪽 끝) */
   @media (min-width:577px) { .sr-actions { padding-left:var(--sr-ddx, 0px); } }
 </style>
-<?php endif; ?>
 <?php if (function_exists('mc_icons_script')) echo mc_icons_script(); /* ★ (2026-11-05 23:15) 아이콘 변환을 본문보다 먼저 시작 — 예전 이모지가 잠깐 보였다가 바뀌던 것(페이지 끝의 같은 스크립트는 다시 실행되지 않음) */ ?>
 </head>
 <?php if (function_exists('mc_perf_mark')) mc_perf_mark('head'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 화면 머리 끝 — 다음 out 은 본문 그리기 ?>
@@ -828,12 +833,15 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
   //   이 한도보다 크면 한도까지만 — 큰 그림은 종전 그대로
   function small() {
     var h = de.clientHeight, w = de.clientWidth, wide = !!(wideQ && wideQ.matches), dpr = window.devicePixelRatio || 1;
-    var eff = dpr < 1.5 ? 1 : Math.min(dpr, 3), smax = eff < 1.5 ? 2 : Math.max(1, 3 / eff), want = 0, cap = 0; // PC: CSS 2배까지 / 폰·태블릿: 기기 화소 3배(배율 3 폰 = CSS 1배, 배율 2 태블릿 = CSS 1.5배)까지 — 더 줄이면 큰 그림(긴 변 1200)까지 작아졌음(시험)
-    if (natH > 0 && natW > 0) {
-      var ar = natW / natH;
+    var eff = dpr < 1.5 ? 1 : Math.min(dpr, 3), smax = eff < 1.5 ? 2 : Math.max(1, 3 / eff), want = 0, cap = 0, ext = ''; // PC: CSS 2배까지 / 폰·태블릿: 기기 화소 3배(배율 3 폰 = CSS 1배, 배율 2 태블릿 = CSS 1.5배)까지 — 더 줄이면 큰 그림(긴 변 1200)까지 작아졌음(시험)
+    var big = natH > 0 && natW > 0, ar = big ? natW / natH : (cov.naturalWidth > 0 && cov.naturalHeight > 0 ? cov.naturalWidth / cov.naturalHeight : .7), fh = bgH();
+    if (big || fh > h) { // ★ (2026-12-24 13:02) 큰 그림을 못 만든 작은 표지(긴 변 500 미만)·받는 중에도 아래를 채움
       want = wide ? h : Math.max(w, h * ar) / ar; // 원래 그리는 그림 높이(CSS) — 넓은 화면: 화면 높이 / 세로 화면: 화면을 덮는 크기
-      cap = Math.round(natH * smax);
+      cap = big ? Math.round(natH * smax) : 1e6;
+      if (want < fh - 1) { var o = Math.round(wide ? h : Math.max((w + 16) / ar, h + 16)); ext = cap >= o ? (wide ? 'w' : 't') : ''; de.style.setProperty('--cbg-o', o + 'px'); cap = Math.min(cap, o); want = fh + 17; } // 원래 그리던 크기까지만 — 그 아래는 흐린 그림
     }
+    de.style.setProperty('--cbg-h', fh + 'px');
+    if (ext) de.setAttribute('data-cbg-ext', ext); else de.removeAttribute('data-cbg-ext'); // 세로 화면에서 그림이 폭을 다 덮을 때: 양옆은 흐리지 않고 아래만
     if (cap > 0 && cap < want - 1) { de.style.setProperty('--cbg-ih', cap + 'px'); de.setAttribute('data-cbg-small', '1'); }
     else { de.style.removeProperty('--cbg-ih'); de.removeAttribute('data-cbg-small'); }
   }
@@ -853,7 +861,41 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     };
     im.src = big;
   }
-  function size() { de.style.setProperty('--cbg-w', de.clientWidth + 'px'); de.style.setProperty('--cbg-h', de.clientHeight + 'px'); cut(); small(); }
+  // ★ (2026-12-24 12:49, 펜닐 제보·요청 '배경 확대 안 하고') 위아래 전체 폭 + 터치 기기 + 아래로 스크롤되는 작품만: 스크롤하면 브라우저 막대가 숨어 화면이 커지는데 clientHeight 는 막대가 떠 있을 때 높이라 아래가 비었음
+  //   → 그림은 원래 크기 그대로, 새로 드러나는 아래만 같은 그림을 흐리게(작은 그림에 쓰던 html[data-cbg-small] 방식). 스크롤이 없는 작품·PC·위쪽 전체 폭은 종전과 똑같음
+  var touchQ = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+  function bgH() {
+    var h = de.clientHeight, w = de.clientWidth, s = window.screen || {}, a = Math.min(s.width || 0, s.height || 0), b = Math.max(s.width || 0, s.height || 0);
+    if (!touchQ || !touchQ.matches || !document.body.classList.contains('sr-cbg-full') || de.scrollHeight <= h + 1) return h;
+    return Math.max(h, window.innerHeight || 0, Math.abs(w - a) <= 2 ? b : (Math.abs(w - b) <= 2 ? a : 0));
+  }
+  // ★ (2026-12-24 23:11, 펜닐 제보 '스크롤하면 더 올라갔다 내려오고 하단이 검정') 폰·태블릿 + 위아래 전체 폭: 페이지가 막대 뜬 화면보다 조금만 길면 스크롤 → 막대가 숨음 → 화면이 페이지보다 커져 튕기고, 페이지 끝 아래는 그림이 안 깔려 검정
+  //   → 아래 여백(60px)만 줄여 한 화면에 들어가면 줄여서 스크롤을 없앰 / 안 들어가면 막대가 숨은 화면보다 짧지 않게 늘림
+  var lw = document.querySelector('.lib-wrap'), full = !!(touchQ && touchQ.matches && document.body.classList.contains('sr-cbg-full'));
+  function fit() {
+    if (!full || !lw) return;
+    var h = de.clientHeight, w = de.clientWidth, s = window.screen || {}, a = Math.min(s.width || 0, s.height || 0), b = Math.max(s.width || 0, s.height || 0);
+    var top = lw.getBoundingClientRect().bottom + window.pageYOffset - (parseFloat(getComputedStyle(lw).paddingBottom) || 0), pad = 60; // top = 여백을 뺀 내용 끝
+    var H = Math.abs(w - a) <= 2 ? b - (b > a * 2 ? 59 : 20) : (w > h ? a - 20 : 0); // 막대가 숨은 화면 높이(넉넉하게): 기기 높이 - 위 상태 표시줄
+    if (top + 60 > h) { if (top + 4 <= h) pad = Math.floor(h - top); else if (top + 60 < H) pad = Math.ceil(H - top); }
+    var v = pad === 60 ? '' : pad + 'px'; if (lw.style.paddingBottom !== v) lw.style.paddingBottom = v;
+  }
+  // 페이지 바깥(튕길 때 보이는 곳, 폰 가로의 카메라 쪽 띠)은 그림을 깔 수 없고 바탕색만 보임 → 검정 대신 그림 가장자리의 평균 색(투명도·어두운 막 반영). 그림 뒤 바탕은 그대로 검정
+  function tint() {
+    if (!full) return;
+    if (!cov.complete || !cov.naturalWidth || cov.style.visibility === 'hidden') { de.removeAttribute('data-cbg-tint'); return; }
+    try {
+      var c = document.createElement('canvas'), n = 8, x, d, i, t = [0, 0, 0], wd = !!(wideQ && wideQ.matches), nw = cov.naturalWidth, nh = cov.naturalHeight, y0 = wd ? 0 : nh * .8;
+      c.width = c.height = n; x = c.getContext('2d'); x.drawImage(cov, 0, y0, nw, nh - y0, 0, 0, n, n); d = x.getImageData(0, 0, n, n).data;
+      for (i = 0; i < d.length; i += 4) { t[0] += d[i]; t[1] += d[i + 1]; t[2] += d[i + 2]; }
+      var B = getComputedStyle(document.body), op = parseFloat(B.getPropertyValue('--cbg-op')), mk = parseFloat(B.getPropertyValue('--cbg-mk')) || 0; if (!(op >= 0)) op = .3;
+      t = t.map(function (v) { return Math.round((18 + (v / (n * n) - 18) * op) * (1 - (wd ? .5 : .8) * mk)); });
+      de.style.setProperty('--cbg-tint', 'rgb(' + t.join(',') + ')'); de.setAttribute('data-cbg-tint', '1');
+    } catch (e) { de.removeAttribute('data-cbg-tint'); }
+  }
+  function size() { de.style.setProperty('--cbg-w', de.clientWidth + 'px'); fit(); cut(); small(); tint(); }
+  if (window.ResizeObserver) new ResizeObserver(function () { de.style.setProperty('--cbg-w', de.clientWidth + 'px'); fit(); small(); }).observe(document.body); // 목록이 다 그려지거나 보기(그리드↔목록)를 바꿔 스크롤이 생기고 없어질 때 · ★ (2026-12-24 23:11, 펜닐 제보 'PC 에서 여러 권이면 페이지가 좌우로 움직임') PC 는 그때 세로 스크롤 바만큼 폭이 줄므로 배경 폭도 다시 잼
+  if (full && window.MutationObserver) new MutationObserver(tint).observe(document.body, { attributes: true, attributeFilter: ['style'] }); // '배경 조정'을 움직일 때
   // ★ (2026-12-15 20:47) 위아래 전체 폭: 고정 칸 그림 층 아래 끝을 화면 픽셀 경계로 내림(배율 1.25 등에서 반 픽셀 섞임 줄 방지) — 고정 칸 크기가 바뀌면 다시
   var fx = document.body.classList.contains('sr-cbg-full') ? document.querySelector('.sr-fix') : null;
   function cut() { if (!fx) return; var b = fx.getBoundingClientRect().bottom, r = window.devicePixelRatio || 1, sn = Math.floor(b * r + 0.001) / r; de.style.setProperty('--cbg-cut', Math.max(0, b - sn).toFixed(3) + 'px'); de.style.setProperty('--cbg-hb', b.toFixed(3) + 'px'); /* ★ (2026-12-15 21:45 · 21:50) 고정 칸 아래 끝(실제 값) — 위 화면 기준 요소는 여기서 2px 더 길게, 정확한 끝은 clip-path(--cbg-cut)가 자름(요소 끝과 자르는 선이 겹치면 배율 1.25 경계에 줄이 생겼음) */ }
@@ -861,6 +903,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
   if (fx && window.MutationObserver) new MutationObserver(cut).observe(fx, { attributes: true, attributeFilter: ['class'] }); // ★ (2026-12-15 21:48) 고정됨 표시가 바뀔 때도(바깥 크기 감시를 모르는 옛 브라우저 대비)
   img(); size();
   if (window.MutationObserver) new MutationObserver(img).observe(cov, { attributes: true, attributeFilter: ['src', 'style'] });
+  cov.addEventListener('load', function () { small(); tint(); });
   cov.addEventListener('error', function () { de.style.setProperty('--cbg-img', 'none'); });
   window.addEventListener('resize', size);
 })();

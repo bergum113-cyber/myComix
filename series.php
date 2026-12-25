@@ -894,7 +894,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     } catch (e) { de.removeAttribute('data-cbg-tint'); }
   }
   function size() { de.style.setProperty('--cbg-w', de.clientWidth + 'px'); fit(); cut(); small(); tint(); }
-  if (window.ResizeObserver) new ResizeObserver(function () { de.style.setProperty('--cbg-w', de.clientWidth + 'px'); fit(); small(); }).observe(document.body); // 목록이 다 그려지거나 보기(그리드↔목록)를 바꿔 스크롤이 생기고 없어질 때 · ★ (2026-12-24 23:11, 펜닐 제보 'PC 에서 여러 권이면 페이지가 좌우로 움직임') PC 는 그때 세로 스크롤 바만큼 폭이 줄므로 배경 폭도 다시 잼
+  if (window.ResizeObserver) { var roT = 0; new ResizeObserver(function () { if (roT) return; roT = requestAnimationFrame(function () { roT = 0; de.style.setProperty('--cbg-w', de.clientWidth + 'px'); fit(); small(); }); }).observe(document.body); } /* ★ (2026-12-26 01:19) 다음 그리기 때 한 번만 — 감시 안에서 바로 여백을 바꾸면 'ResizeObserver loop' 알림이 나와 증상 기록(js/mc-ev.js jserr)에 가짜 오류로 남았음 */ // 목록이 다 그려지거나 보기(그리드↔목록)를 바꿔 스크롤이 생기고 없어질 때 · ★ (2026-12-24 23:11, 펜닐 제보 'PC 에서 여러 권이면 페이지가 좌우로 움직임') PC 는 그때 세로 스크롤 바만큼 폭이 줄므로 배경 폭도 다시 잼
   if (full && window.MutationObserver) new MutationObserver(tint).observe(document.body, { attributes: true, attributeFilter: ['style'] }); // '배경 조정'을 움직일 때
   // ★ (2026-12-15 20:47) 위아래 전체 폭: 고정 칸 그림 층 아래 끝을 화면 픽셀 경계로 내림(배율 1.25 등에서 반 픽셀 섞임 줄 방지) — 고정 칸 크기가 바뀌면 다시
   var fx = document.body.classList.contains('sr-cbg-full') ? document.querySelector('.sr-fix') : null;

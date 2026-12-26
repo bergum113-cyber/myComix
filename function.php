@@ -1741,11 +1741,37 @@ if (!function_exists('mc_mv_autosave_entry')) {
  */
 /** ★ (2026-11-12 21:19, 펜닐 요청 — fix131) 목록 보기 정보 줄 스크립트(js/mc-list-info.js) — 서재 DB 가 있을 때만(없으면 빈 문자열) */
 if (!function_exists('mc_list_info_script')) {
-    function mc_list_info_script() {
+    function mc_list_info_script($hold = false) { // ★ (2026-12-26 15:02) $hold = 즐겨찾기·북마크: <head> 에서 먼저 읽어 두고 목록 바로 뒤 mc_list_info_data() 가 정보를 넘길 때까지 기다림
         if (!is_file(__DIR__ . '/src/library.db') || empty($_SESSION['user_id'])) return '';
         $t = json_encode(['pages' => function_exists('__') ? __('lib_pages') : '%d', // ★ (2026-11-13 00:14 fix133) 종류 이름(작가·그룹·장르·태그) — 작품 상세 정보 표와 같은 말
             'a' => __('lib_author'), 'g' => __('lib_group'), 'n' => __('lib_genre'), 't' => __('lib_tag'), 'lg' => __('lib_hm_lang')], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
-        return '<script>window.mcLiT=' . $t . ';</script><script src="js/mc-tagclamp.js?v=' . (int)@filemtime(__DIR__ . '/js/mc-tagclamp.js') . '"></script><script src="js/mc-list-info.js?v=' . (int)@filemtime(__DIR__ . '/js/mc-list-info.js') . '"></script>'; // ★ (2026-12-18 13:59) 태그 줄 수로 자르기(mc-tagclamp.js)를 먼저
+        return '<script>window.mcLiT=' . $t . ';' . ($hold ? 'window.mcLiHold=1;' : '') . '</script><script src="js/mc-tagclamp.js?v=' . (int)@filemtime(__DIR__ . '/js/mc-tagclamp.js') . '"></script><script src="js/mc-list-info.js?v=' . (int)@filemtime(__DIR__ . '/js/mc-list-info.js') . '"></script>'; // ★ (2026-12-18 13:59) 태그 줄 수로 자르기(mc-tagclamp.js)를 먼저
+    }
+}
+/**
+ * ★ (2026-12-26 15:02, 펜닐 '개선이 필요한 것들은 다 개선') 즐겨찾기·북마크 — 작가·태그 줄을 화면이 뜬 뒤 따로 받아 와 늦게 나오며 아래 항목이 밀렸음 → 정보를 화면에 같이 담아 처음 그릴 때부터 나오게
+ *   $items = [['bidx' => 번호, 'path' => 경로, 'missing' => 없어진 파일], ...] · 권한 확인은 library_info.php 와 같은 함수 · 못 담으면(서재 DB 없음·오류) 종전처럼 따로 받아 옴
+ */
+if (!function_exists('mc_list_info_data')) {
+    function mc_list_info_data(array $items) {
+        if (!is_file(__DIR__ . '/src/library.db') || empty($_SESSION['user_id'])) return '';
+        $j = 'null';
+        try {
+            $q = [];
+            foreach ($items as $it) {
+                if (!empty($it['missing']) || count($q) >= 300) continue;
+                $p = htmlspecialchars_decode(h($it['path']), ENT_QUOTES); // 화면의 data-mcli 와 글자까지 같게(h() 가 한글을 조합형으로 바꿈)
+                $q[(int)$it['bidx'] . '|' . $p] = [(int)$it['bidx'], $p];
+            }
+            if ($q) {
+                require_once __DIR__ . '/library.php';
+                if (is_file(__DIR__ . '/library_hitomi.php')) require_once __DIR__ . '/library_hitomi.php';
+                $db = mc_lib_db();
+                if ($db) $j = json_encode(['q' => array_keys($q), 'i' => (object)mc_lib_list_info_out($db, array_values($q))], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: 'null';
+            }
+        } catch (Throwable $e) { $j = 'null'; }
+        if (function_exists('mc_perf_mark')) mc_perf_mark('info');
+        return '<script>if(window.mcListInfo)mcListInfo.now(' . $j . ');</script>';
     }
 }
 /**
@@ -1801,6 +1827,7 @@ if (!function_exists('mc_up_back_js')) {
     if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button === 1) return; // 새 탭은 링크 그대로
     try { if (window.mcBackLog) window.mcBackLog('up_back', { how: (d > 0 && history.length > d) ? 'back' : 'link', gap: d, url: String(btn.getAttribute('href') || '').slice(0, 200) }); } catch (x) {} // ★ (2026-11-17 13:08 fix187) 기록만(src/perf/날짜.log) — 뒤로 몇 칸(gap) 또는 링크로
     if (d > 0 && history.length > d) { ev.preventDefault(); history.go(-d); }
+    else s('mc_up_ret', JSON.stringify({ u: String(btn.getAttribute('href') || ''), t: Date.now() })); // ★ (2026-12-26 13:13) 링크로 돌아가면 보던 위치를 모름 → 그 화면이 고른 책 자리로(js/mc-seen.js)
   });
 })();
 </script>

@@ -338,6 +338,7 @@ if ($_mc_thumb_css !== ''): ?>
 </style>
 <?php endif; ?>
 <?php if (function_exists('mc_icons_script')) echo mc_icons_script(); /* ★ (2026-11-05 23:15) 아이콘 변환을 본문보다 먼저 시작 — 예전 이모지가 잠깐 보였다가 바뀌던 것(페이지 끝의 같은 스크립트는 다시 실행되지 않음) */ ?>
+<?php if (function_exists('mc_list_info_script')) echo mc_list_info_script(true); /* ★ (2026-11-12 21:20 fix131) 목록 보기에서 제목 아래 작가·태그·쪽수(js/mc-list-info.js) · ★ (2026-12-26 15:02) 화면 끝 → <head>: 목록 바로 뒤에서 정보를 넣어 처음부터 나오게(mc_list_info_data) */ ?>
 </head>
 <?php if (function_exists('mc_perf_mark')) mc_perf_mark('head'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 화면 머리 끝 — 다음 out 은 본문 그리기 ?>
 <body>
@@ -363,7 +364,7 @@ if ($_mc_thumb_css !== ''): ?>
     </div>
     <div class="bm-sec-hint"><?php echo __h($sec['type'] === 'autosave' ? 'bm_hint_autosave' : 'bm_hint_bookmark'); ?></div>
     <div class="bm-sec-empty"<?php echo $sec['items'] ? ' style="display:none;"' : ''; ?>><?php echo __h('bm_sec_empty'); ?></div>
-    <div class="bm-items bm-grid">
+    <div class="bm-items bm-grid"><script>/* ★ (2026-12-26 14:33) 목록 보기로 정해 둔 화면이 그리드로 잠깐 그려졌다 바뀌던 것 — 칸을 그리기 전에 목록으로(단추 표시는 아래 스크립트가 종전대로) */(function(s){try{if(localStorage.getItem('mcBmView')==='list'){var b=s.parentNode;b.className='bm-items bm-list';}}catch(e){}s.remove();})(document.currentScript);</script>
 <?php foreach ($sec['items'] as $it): ?>
       <div class="bm-item<?php echo $it['missing'] ? ' is-missing' : ''; ?>" data-name="<?php echo $it['title']; ?>"<?php if (!$it['missing']) echo ' data-mcli="' . (int)$it['bidx'] . '|' . h($it['path']) . '"'; /* ★ (2026-11-12 21:20 fix131) 목록 보기 정보 줄(js/mc-list-info.js) */ ?>>
         <a class="bm-link" <?php echo $it['missing'] ? 'href="javascript:void(0)" aria-disabled="true"' : 'href="' . h($it['url']) . '"'; ?> title="<?php echo $it['title']; ?>">
@@ -395,7 +396,7 @@ if ($_mc_thumb_css !== ''): ?>
     </div>
     <div class="bm-sec-hint"><?php echo __h('bm_hint_ebook'); ?></div>
     <div class="bm-sec-empty"<?php echo $ebook_items ? ' style="display:none;"' : ''; ?>><?php echo __h('bm_sec_empty'); ?></div>
-    <div class="bm-items bm-grid">
+    <div class="bm-items bm-grid"><script>/* ★ (2026-12-26 14:33) 목록 보기로 정해 둔 화면이 그리드로 잠깐 그려졌다 바뀌던 것 — 칸을 그리기 전에 목록으로(단추 표시는 아래 스크립트가 종전대로) */(function(s){try{if(localStorage.getItem('mcBmView')==='list'){var b=s.parentNode;b.className='bm-items bm-list';}}catch(e){}s.remove();})(document.currentScript);</script>
 <?php foreach ($ebook_items as $it): ?>
       <div class="bm-item<?php echo $it['missing'] ? ' is-missing' : ''; ?>" data-name="<?php echo $it['title']; ?>"<?php if (!$it['missing']) echo ' data-mcli="' . (int)$it['bidx'] . '|' . h($it['path']) . '"'; /* ★ (2026-11-12 21:20 fix131) 목록 보기 정보 줄(js/mc-list-info.js) */ ?>>
         <a class="bm-link" <?php echo $it['missing'] ? 'href="javascript:void(0)" aria-disabled="true"' : 'href="' . h($it['url']) . '"'; ?> title="<?php echo $it['title']; ?>">
@@ -424,6 +425,7 @@ if ($_mc_thumb_css !== ''): ?>
 <?php endif; ?>
 <?php endif; ?>
 </div>
+<?php if (function_exists('mc_list_info_data')) echo mc_list_info_data(array_merge($sections[0]['items'], $sections[1]['items'], $ebook_items)); /* ★ (2026-12-26 15:03) 작가·태그 정보를 화면에 같이 담아 처음부터 나오게 */ ?>
 
 <?php echo function_exists('mc_pager_group_js') ? mc_pager_group_js() : ''; /* ★ (2026-11-10 18:39 fix104) 쪽 번호 묶음 — 관리자 설정 페이지 네비게이션 PC/모바일 */ ?>
 <script>
@@ -604,6 +606,5 @@ if ($_mc_thumb_css !== ''): ?>
 <script src="js/mc-thumb-fit.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-thumb-fit.js'); ?>"></script>
 <script src="js/mc-thumb-retry.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-thumb-retry.js'); /* ★ (2026-12-18 16:56, 펜닐 제보) 썸네일을 못 받으면 자동으로 다시 받기 */ ?>"></script>
 <script src="js/mc-seen.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-seen.js'); /* ★ (2026-11-14 16:45 fix158) 폴더 목록처럼 hover 청록·본 항목 회색 */ ?>" data-hold="<?php echo function_exists('get_app_settings') ? (float)max(0, (float)get_app_settings('viewed_mark_seconds', 2)) : 2; /* ★ (2026-11-14 17:32 fix159) 돌아온 항목 주황 테두리 유지 시간(관리자 '복귀 표시 유지 시간') */ ?>"></script>
-<?php if (function_exists('mc_list_info_script')) echo mc_list_info_script(); /* ★ (2026-11-12 21:20 fix131) 목록 보기에서 제목 아래 작가·태그·쪽수(js/mc-list-info.js) */ ?>
 </body>
 </html>

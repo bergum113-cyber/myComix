@@ -2723,6 +2723,27 @@ function mc_lib_tag_sx_css() {
         . '.mc-sx-m{--mc-sx:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%271.9%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Ccircle cx=%276.3%27 cy=%279.7%27 r=%274.1%27/%3E%3Cpath d=%27M9.3 6.7L14.5 1.5M10.2 1.5h4.3v4.3%27/%3E%3C/svg%3E")}';
 }
 
+/** ★ (2026-12-26 15:02) 목록 정보 줄 — 화면이 보낸 [[bidx, 경로], ...] → 볼 수 있는 것만 {"bidx|경로": 정보} (library_info.php 에 있던 것 그대로 · 즐겨찾기·북마크 화면도 씀) */
+function mc_lib_list_info_out(PDO $db, array $items) {
+    $ok = [];
+    foreach (array_slice($items, 0, 300) as $it) {
+        if (!is_array($it) || count($it) < 2 || !is_numeric($it[0]) || !is_string($it[1])) continue;
+        $b = (int)$it[0];
+        $p = mc_lib_norm_path($it[1]);
+        if ($p === '' || !mc_lib_can_access($b, $p)) continue;
+        $ok[] = [$b, $p, $it[1]];
+    }
+    $info = $ok ? mc_lib_list_info($db, $ok) : [];
+    // 화면이 보낸 경로 그대로를 열쇠로(앞 '/'·'\\' 차이가 있어도 화면에서 찾을 수 있게)
+    $out = [];
+    // ★ (2026-12-17 22:56) 칩을 누르면 갈 서재 주소 끝 — 작품 상세(series.php)와 같은 규칙: 서재에서 다른 폴더 하나를 골라 둔 채면 '전체'로(그 폴더 범위로 찾아 0건이 되지 않게)
+    $__ss = $_SESSION['mc_lib_scope'] ?? 'all';
+    foreach ($info as &$__i) { $__b = (int)($__i['b'] ?? 0); $__i['sq'] = '&bidx=' . $__b . ((is_string($__ss) && $__ss !== 'all' && $__ss !== (string)$__b) ? '&scope=all' : ''); unset($__i['b']); }
+    unset($__i);
+    foreach ($ok as $o) { $k = $o[0] . '|' . $o[1]; if (isset($info[$k])) $out[$o[0] . '|' . $o[2]] = $info[$k]; }
+    return $out;
+}
+
 function mc_lib_list_info(PDO $db, array $items) {
     $byB = []; $alias = [];
     foreach (array_slice($items, 0, 300) as $it) {

@@ -133,8 +133,9 @@
         if (w.firstChild) to.appendChild(w);
         if (card && to.firstChild) el.appendChild(to);
     }
-    var busy = false, again = false;
+    var busy = false, again = false, hold = !!window.mcLiHold; window.mcLiHold = 0;
     function scan() {
+        if (hold) return; // ★ (2026-12-26 15:02) 화면에 담긴 정보를 기다리는 중
         if (busy) { again = true; return; }
         var els = document.querySelectorAll('[data-mcli]:not([data-mcli-done])');
         var map = {}, want = [];
@@ -181,8 +182,18 @@
     } catch (e) {}
     var t = 0;
     function later() { clearTimeout(t); t = setTimeout(scan, 150); }
-    window.mcListInfo = { scan: later };
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', later); else later();
+    // ★ (2026-12-26 15:02) 즐겨찾기·북마크: 화면에 같이 담겨 온 정보(function.php mc_list_info_data)를 그 자리에서 — 목록이 처음 그려질 때부터 줄이 있어 밀리지 않음. 없으면(null) 종전처럼 따로 받아 옴
+    function now(d) {
+        hold = false;
+        if (d && d.q && d.i) {
+            var has = {}; d.q.forEach(function (k) { has[k] = 1; });
+            var els = document.querySelectorAll('[data-mcli]:not([data-mcli-done])');
+            for (var i = 0; i < els.length; i++) { var k = els[i].getAttribute('data-mcli') || ''; if (!has[k]) continue; els[i].setAttribute('data-mcli-done', '1'); if (d.i[k]) apply(els[i], d.i[k]); }
+        }
+        later();
+    }
+    window.mcListInfo = { scan: later, now: now };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { hold = false; later(); }); else { hold = false; later(); }
     try {
         // 보기 바꾸기(목록 ↔ 그리드: html·목록 상자의 class)와 나중에 붙는 항목에만 반응
         new MutationObserver(function (ms) {

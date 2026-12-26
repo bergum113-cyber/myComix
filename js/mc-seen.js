@@ -58,7 +58,9 @@
       localStorage.setItem(MAP, JSON.stringify(m));
     } catch (e) {}
   }
-  function vSet(h) { var m = vRead(); m[listId()] = { h: h, t: Date.now() }; vWrite(m); }
+  // ★ (2026-12-26 13:13, 펜닐 제보 '돌아오면 고른 책 표시가 됐다 안 됐다') 같은 책이 서재의 '읽는 중'·'최근 추가' 줄과 아래 목록에 같이 있으면 늘 먼저 나오는 칸에 표시했음 → 누른 줄(data-sec)도 기억
+  function sec(a) { var x = a.closest ? a.closest('[data-sec]') : null; return x ? x.getAttribute('data-sec') : ''; }
+  function vSet(h, s) { var m = vRead(); m[listId()] = { h: h, t: Date.now(), s: s || '' }; vWrite(m); }
   function vClear() { var m = vRead(); delete m[listId()]; vWrite(m); }
   function mark(box) {
     var old = document.querySelectorAll('.mc-viewed');
@@ -66,10 +68,21 @@
     if (box) box.classList.add('mc-viewed');
   }
   function restore() { // 새로 읽은 화면: 기억해 둔 항목에 표시(bfcache 복귀는 누를 때 붙인 표시가 그대로 남아 있음)
-    var h = null; try { var e = vRead()[listId()]; h = e ? e.h : null; } catch (e2) {}
+    var h = null, sc = ''; try { var e = vRead()[listId()]; h = e ? e.h : null; sc = (e && e.s) || ''; } catch (e2) {}
     if (!h || document.querySelector('.sc.mc-viewed, .fav-item.mc-viewed, .bm-item.mc-viewed, .vol.mc-viewed, .sr-same-it.mc-viewed')) return;
     var list = document.querySelectorAll(SEL);
-    for (var i = 0; i < list.length; i++) if (hrefOf(list[i]) === h) { var b = list[i].closest(BOX); if (b) { b.classList.add('mc-viewed'); break; } }
+    var b = null;
+    for (var i = 0; i < list.length; i++) if (hrefOf(list[i]) === h) { var x = list[i].closest(BOX); if (x && sec(list[i]) === sc) { b = x; break; } if (x && !b) b = x; } // 누른 줄에 없으면 종전처럼 처음 나오는 칸
+    if (!b) return;
+    b.classList.add('mc-viewed');
+    show(b);
+  }
+  function show(b) { // ★ (2026-12-26 14:33) 작품 상세의 '같은 작가의 다른 작품' 줄도 · 가로 줄은 고른 칸이 보이게 옆으로 · 링크로 돌아온 화면(위치 기억 없음 — function.php mc_up_back_js)은 고른 칸이 가운데 오게
+    try {
+      var r = b.closest('.sc-row, .sr-same-row'); if (r) { var q = r.getBoundingClientRect(), z = b.getBoundingClientRect(); if (z.left < q.left || z.right > q.right) r.scrollLeft += z.left - q.left - (q.width - z.width) / 2; }
+      var k = JSON.parse(sessionStorage.getItem('mc_up_ret') || 'null'); sessionStorage.removeItem('mc_up_ret');
+      if (k && k.t > Date.now() - 20000 && k.u === (location.pathname.split('/').pop() || 'index.php') + location.search) { z = b.getBoundingClientRect(); if (z.top < 0 || z.bottom > window.innerHeight) window.scrollBy(0, z.top - (window.innerHeight - z.height) / 2); }
+    } catch (e) {}
   }
   function consume() { // 폴더 목록과 같게: 보이고 나면 기억은 지우고, 유지 시간이 지나면 테두리도 지움
     var mv = Array.prototype.slice.call(document.querySelectorAll('.sc.mc-viewed, .fav-item.mc-viewed, .bm-item.mc-viewed, .vol.mc-viewed, .sr-same-it.mc-viewed'));
@@ -109,7 +122,7 @@
     try { localStorage.setItem('visited_' + h, '1'); } catch (e2) {}
     var list = document.querySelectorAll(SEL); // 표지·제목처럼 같은 주소인 링크는 함께
     for (var i = 0; i < list.length; i++) if (hrefOf(list[i]) === h) list[i].classList.add('mc-vis');
-    try { mark(a.closest(BOX)); vSet(h); } catch (e3) {} // fix159 주황 테두리
+    try { mark(a.closest(BOX)); vSet(h, sec(a)); } catch (e3) {} // fix159 주황 테두리
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { apply(); restore(); }); else { apply(); restore(); }
   window.addEventListener('pageshow', function (e) {

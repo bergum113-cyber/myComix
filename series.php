@@ -158,7 +158,7 @@ if ($sr_cbg !== 'off') {
 }
 // ★ (2026-11-12 21:22, 펜닐 요청 — 시안 10 · fix131) '같은 작가의 다른 작품'(작가 → 없으면 그룹, 볼 수 있는 작품만 12개)
 //   ★ (2026-11-12 23:12 fix132) 정보 표의 '파일' 줄(쪽수·용량)은 뺌 — 펜닐 요청
-$same = []; $sr_same_total = 0; $sr_same_seed = 1; $sr_same_off = 0;
+$same = []; $sr_same_total = 0; $sr_same_seed = 1; $sr_same_off = 0; $sr_same_pg = 1;
 if ($db && $series) {
     $__src = $terms['author'] ?: $terms['group'];
     $__tids = array_values(array_unique(array_map(function ($t) { return (int)$t['id']; }, $__src)));
@@ -166,9 +166,11 @@ if ($db && $series) {
     //   종전: 후보 40개 중 12개만, 표지는 번호 있는 권부터(2권이 표지가 되던 것 — r60 에서 고침)
     $sr_same_seed = isset($_GET['same_more']) ? max(1, (int)($_GET['seed'] ?? 1)) : random_int(1, 2147483000);
     $sr_same_off = isset($_GET['same_more']) ? max(0, (int)($_GET['off'] ?? 0)) : 0;
+    // ★ (2026-12-26 14:33) 다른 작품·권을 보고 뒤로 오면 순서가 다시 섞여 고른 책이 다른 자리로 갔음 → 이 화면에서 눌러 나갈 때 남긴 번호(쿠키 mc_sm_rs = 작품_번호_펼친쪽수, 아래 스크립트)가 있으면 같은 순서로. 새로 들어올 때는 종전처럼 무작위
+    if (!isset($_GET['same_more']) && is_string($_COOKIE['mc_sm_rs'] ?? null) && preg_match('/(?:^|\.)' . (int)$sid . '_([1-9][0-9]{0,9})_([1-5])(?:\.|$)/', $_COOKIE['mc_sm_rs'], $__sm)) { $sr_same_seed = min(2147483000, (int)$__sm[1]); $sr_same_pg = (int)$__sm[2]; }
     $sr_same_total = 0;
     if ($__tids) {
-        $__sw = mc_lib_same_works($db, (int)$sid, $__tids, $sr_same_seed, $sr_same_off, 60);
+        $__sw = mc_lib_same_works($db, (int)$sid, $__tids, $sr_same_seed, $sr_same_off, 60 * $sr_same_pg);
         $same = $__sw['items']; $sr_same_total = (int)$__sw['total'];
     }
 }
@@ -707,6 +709,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
   @media (min-width:577px) { .sr-actions { padding-left:var(--sr-ddx, 0px); } }
 </style>
 <?php if (function_exists('mc_icons_script')) echo mc_icons_script(); /* ★ (2026-11-05 23:15) 아이콘 변환을 본문보다 먼저 시작 — 예전 이모지가 잠깐 보였다가 바뀌던 것(페이지 끝의 같은 스크립트는 다시 실행되지 않음) */ ?>
+<script src="js/mc-tagclamp.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-tagclamp.js'); ?>"></script>
 </head>
 <?php if (function_exists('mc_perf_mark')) mc_perf_mark('head'); // ★ (2026-12-21 22:18, 펜닐 요청 '다 로그로') 구간: 화면 머리 끝 — 다음 out 은 본문 그리기 ?>
 <body<?php if ($sr_cbg !== 'off') echo ' class="sr-cbg-' . $sr_cbg . '" style="' . htmlspecialchars($sr_cbg_st, ENT_QUOTES) . '"'; /* ★ (2026-12-15 02:07, 펜닐 요청 — v2.5.13) 작품 상세 배경 · ★ (2026-12-18 00:29) 배경 조정 값 */ ?>>
@@ -783,6 +786,9 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
       <?php endforeach; ?>
       <?php if (!$__hmw) $__hrow('character', 'characters', 'lib_hm_character', 'chip-chr'); $__trow('tag', 'lib_tag'); ?>
       </dl>
+<script>/* ★ (2026-12-26 13:13, 펜닐 제보 '태그가 순간 다 보였다가 요약됨') 화면 끝에서 하던 줄 수 맞추기를 표 바로 뒤에서 — 처음 그려지기 전에 접힘(js/mc-tagclamp.js 는 <head> 에서 먼저 읽음) */
+if (window.mcTagClamp) mcTagClamp.rule('.sr-tags', { item: 'a.chip', btn: '.sr-tmore', open: 'sr-open', lines: function () { return mcTagClamp.phoneLand() || (window.matchMedia && matchMedia('(max-width:576px)').matches) ? 1 : 2; } }); // ★ (2026-12-18 16:29) 폰 세로도 1줄
+</script>
       <?php if (trim($series['description']) !== ''): ?><div class="sr-desc"><?php echo h($series['description']); ?></div><?php endif; ?>
       <div class="sr-actions">
         <?php if ($sr_pickable): ?><a id="srPickOpen" class="btn btn-success btn-sm" href="#" hidden></a><?php endif; ?>
@@ -845,9 +851,27 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     if (cap > 0 && cap < want - 1) { de.style.setProperty('--cbg-ih', cap + 'px'); de.setAttribute('data-cbg-small', '1'); }
     else { de.style.removeProperty('--cbg-ih'); de.removeAttribute('data-cbg-small'); }
   }
+  // ★ (2026-12-26 13:13, 펜닐 제보 '배경이 확대되었다 그러고') 그림 비율(--cbg-ar)을 모르는 동안 기본값 .7 로 그려 크기가 바뀌었음 → 표지(썸네일)를 받아 비율을 안 뒤에 비율·크기·그림을 한꺼번에. 같은 그림이면 다시 하지 않음
+  var lastU = '';
+  // ★ (2026-12-26 15:02) 원본이 작은 그림은 큰 그림을 받은 뒤에야 크기를 알아 배경이 한 번 작아졌음 → 한 번 본 그림의 크기를 이 기기에 기억(최근 60개)해 다음부터는 처음부터 그 크기로
+  var NK = 'mcCbgNat';
+  function nat(u, w, h) { // w 없이 = 읽기, w 0 = 지움
+    try {
+      var l = JSON.parse(localStorage.getItem(NK) || '[]'), i, r = null; if (!Array.isArray(l)) l = [];
+      for (i = l.length - 1; i >= 0; i--) if (l[i] && l[i][0] === u) { r = l[i]; if (w !== undefined) l.splice(i, 1); }
+      if (w === undefined) return r && r[1] > 0 && r[2] > 0 ? r : null;
+      if (w > 0) l.push([u, w, h]); else if (!r) return null;
+      localStorage.setItem(NK, JSON.stringify(l.slice(-60)));
+    } catch (e) {}
+    return null;
+  }
   function img() {
-    var u = cov.getAttribute('src') || '', ok = !!u && cov.style.visibility !== 'hidden', my = ++seq;
-    natH = 0; natW = 0; small();
+    var u = cov.getAttribute('src') || '', ok = !!u && cov.style.visibility !== 'hidden', my;
+    if (ok && !(cov.complete && cov.naturalWidth > 0)) return; // 다 받으면 load 에서 다시(그때까지 앞 그림 그대로)
+    if (ok && cov.src === lastU) return;
+    lastU = ok ? cov.src : ''; my = ++seq;
+    if (ok) de.style.setProperty('--cbg-ar', String(cov.naturalWidth / cov.naturalHeight));
+    var kn = ok ? nat(cov.src) : null; natH = kn ? kn[2] : 0; natW = kn ? kn[1] : 0; if (kn) de.style.setProperty('--cbg-ar', String(natW / natH)); small();
     de.style.setProperty('--cbg-img', ok ? 'url(' + JSON.stringify(cov.src) + ')' : 'none');
     de.removeAttribute('data-cbg-hi');
     if (!ok || !/thumb\.php\?/.test(cov.src)) return;
@@ -855,7 +879,8 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     im.onload = function () {
       if (my !== seq) return;
       if (im.naturalWidth > 0 && im.naturalHeight > 0) de.style.setProperty('--cbg-ar', String(im.naturalWidth / im.naturalHeight)); // ★ (2026-12-15 20:29) 넓은 화면에서 그림 폭 = 화면 높이 × 이 비율(썸네일을 못 받아도 비율은 같음)
-      if (Math.max(im.naturalWidth, im.naturalHeight) < 500) return;
+      var mx = Math.max(im.naturalWidth, im.naturalHeight); if (mx < 1200 || kn) nat(cov.src, mx >= 500 && mx < 1200 ? im.naturalWidth : 0, im.naturalHeight); // 긴 변 1200 = 줄인 큰 그림(작아질 일 없음)
+      if (mx < 500) { if (kn) { natH = 0; natW = 0; small(); } return; }
       de.style.setProperty('--cbg-img', 'url(' + JSON.stringify(big) + ')'); de.setAttribute('data-cbg-hi', '1');
       natH = im.naturalHeight; natW = im.naturalWidth; small();
     };
@@ -903,8 +928,8 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
   if (fx && window.MutationObserver) new MutationObserver(cut).observe(fx, { attributes: true, attributeFilter: ['class'] }); // ★ (2026-12-15 21:48) 고정됨 표시가 바뀔 때도(바깥 크기 감시를 모르는 옛 브라우저 대비)
   img(); size();
   if (window.MutationObserver) new MutationObserver(img).observe(cov, { attributes: true, attributeFilter: ['src', 'style'] });
-  cov.addEventListener('load', function () { small(); tint(); });
-  cov.addEventListener('error', function () { de.style.setProperty('--cbg-img', 'none'); });
+  cov.addEventListener('load', function () { img(); small(); tint(); });
+  cov.addEventListener('error', function () { lastU = ''; de.style.setProperty('--cbg-img', 'none'); });
   window.addEventListener('resize', size);
 })();
 </script>
@@ -960,7 +985,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     <button type="button" class="lib-view-btn" data-view="list" title="<?php echo __h('fav_shelf_view_list'); ?>" aria-label="<?php echo __h('fav_shelf_view_list'); ?>"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5 11.5a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h9a.5.5 0 0 1 0 1h-9a.5.5 0 0 1-.5-.5zm-3 1a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm0 4a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm0 4a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg></button>
   </div>
 
-  <div id="vols" class="vols-grid">
+  <div id="vols" class="vols-grid"><script>/* ★ (2026-12-26 14:33) 목록 보기로 정해 둔 화면이 그리드로 잠깐 그려졌다 바뀌던 것 — 칸을 그리기 전에 목록으로(단추 표시는 아래 스크립트가 종전대로) */(function(s){try{if(localStorage.getItem('mcLibVolView')==='list'){var b=s.parentNode;b.classList.remove('vols-grid');b.classList.add('vols-list');}}catch(e){}s.remove();})(document.currentScript);</script>
   <?php
   // 표시 이름 ★ (2026-10-29): 권 표기 통일(v1·1巻·01 → 1권, ch12·12話 → 12화) — 부제는 붙이지 않음(번외·외전만), 번호 없는 본편은 1권, 그 밖은 부제·제목(원본 파일명·폴더는 목록 보기 아래 줄)
   $vol_name = function ($v) use ($implicit_one) { return mc_lib_vol_title($v, $implicit_one); };
@@ -1013,7 +1038,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     <h2><?php echo __h('lib_same_author'); ?> <span class="sr-same-n">(<?php echo number_format($sr_same_total); /* ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 볼 수 있는 전체 개수 */ ?>)</span></h2>
     <div class="sr-same-row" id="srSameRow">
     <?php foreach ($same as $s) echo $sr_same_card($s); ?>
-    <?php if ($sr_same_total > 60): ?><button type="button" class="sr-same-more" id="srSameMore" data-seed="<?php echo (int)$sr_same_seed; ?>" data-off="60" data-total="<?php echo (int)$sr_same_total; ?>"><span><?php echo __h('lib_same_more', number_format(min(60, $sr_same_total - 60))); ?></span></button><?php endif; ?>
+    <?php $__so = 60 * $sr_same_pg; if ($sr_same_total > $__so): ?><button type="button" class="sr-same-more" id="srSameMore" data-seed="<?php echo (int)$sr_same_seed; ?>" data-off="<?php echo $__so; ?>" data-total="<?php echo (int)$sr_same_total; ?>"><span><?php echo __h('lib_same_more', number_format(min(60, $sr_same_total - $__so))); ?></span></button><?php endif; ?>
     </div>
   </div>
   <?php endif; ?>
@@ -1172,7 +1197,6 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
 <?php if (function_exists('mc_up_back_js')) echo mc_up_back_js('libBack', 'L'); /* ★ (2026-11-12 23:11 fix132) ← = 처음 들어온 목록(서재·즐겨찾기·북마크·폴더) */ ?>
 <?php if (function_exists('mc_back_origin_list_js')) echo mc_back_origin_list_js(); /* ★ (2026-11-05) 뷰어 뒤로가기가 이 화면(주소·스크롤 위치)으로 돌아오게 — function.php */ ?>
 <?php /* ★ (2026-11-12 11:16, 펜닐 요청) 표지를 목록 화면과 같게 — 잘리지 않게 + 흐린 배경(js/mc-thumb-fit.js) */ ?>
-<script src="js/mc-tagclamp.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-tagclamp.js'); ?>"></script>
 <script>
 // ★ (2026-12-19 03:20, 펜닐 요청 — 시안 2) 같은 작가의 다른 작품 [더 보기] — 다음 60개를 그 자리(단추 앞)에 이어 붙임. 같은 순서(seed)라 겹치지 않음
 (function () {
@@ -1193,6 +1217,27 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
 })();
 </script>
 <script>
+// ★ (2026-12-26 14:33) 뒤로 왔을 때 같은 순서 — ① 서재 '최근 추가' 번호: 이 탭의 것을 화면이 앞에 보일 때마다 쿠키로(탭 여러 개) ② '같은 작가의 다른 작품' 번호: 링크로 나갈 때만 남기고 다시 보이면 지움(새로 들어오면 무작위 그대로)
+(function () {
+    var me = '<?php echo (int)$sid; ?>', seed = <?php echo $same ? (int)$sr_same_seed : 0; ?>, dir = location.pathname.replace(/[^\/]*$/, '');
+    function ck(n, v) { try { document.cookie = n + '=' + v + ';path=' + dir + ';SameSite=Lax'; } catch (e) {} }
+    function lib() { try { var r = sessionStorage.getItem('mcLibRs'); if (/^[1-9][0-9]{0,8}$/.test(r || '')) ck('mc_lib_rs', r); } catch (e) {} }
+    function same(drop, add) {
+        var m = /(?:^|; )mc_sm_rs=([0-9_.]*)/.exec(document.cookie), l = (m ? m[1] : '').split('.').filter(function (x) { return x && drop.indexOf(x.split('_')[0]) < 0; });
+        if (add) l.push(add);
+        if (m || add) ck('mc_sm_rs', l.slice(-8).join('.'));
+    }
+    window.addEventListener('pageshow', function () { lib(); same([me]); });
+    window.addEventListener('focus', lib);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) lib(); });
+    document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null; if (!a || !seed || a.id === 'libBack') return;
+        var t = /series\.php\?(?:.*&)?sid=(\d+)/.exec(a.getAttribute('href')), n = Math.ceil(document.querySelectorAll('#srSameRow > .sr-same-it').length / 60);
+        same(t ? [me, t[1]] : [me], me + '_' + seed + '_' + Math.min(5, Math.max(1, n)));
+    }, true);
+})();
+</script>
+<script>
 // ★ (2026-12-19 01:00, 펜닐 요청 — 시안 A) 단추 줄 시작 = 표의 값 칸 시작선(항목 이름 칸 폭 + 간격) — 표 크기가 바뀌면(창 크기·글꼴) 다시 잼
 (function () {
     var tbl = document.querySelector('.sr-info > .sr-tbl'), head = document.querySelector('.sr-head');
@@ -1207,7 +1252,6 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('s
     if (window.ResizeObserver) new ResizeObserver(put).observe(tbl); else window.addEventListener('resize', put);
 })();
 // ★ (2026-12-18 13:59, 펜닐 요청 '태그 줄 알아서') 태그 줄 수 — 폰 가로 1줄 · 그 밖(폰 세로·태블릿·PC) 2줄, 넘치면 [+N]
-if (window.mcTagClamp) mcTagClamp.rule('.sr-tags', { item: 'a.chip', btn: '.sr-tmore', open: 'sr-open', lines: function () { return mcTagClamp.phoneLand() || (window.matchMedia && matchMedia('(max-width:576px)').matches) ? 1 : 2; } }); // ★ (2026-12-18 16:29) 폰 세로도 1줄
 // ★ (2026-12-17 22:12) 폰 세로 태그 [+N] — 누르면 그 자리에서 전부(다시 접지 않음)
 document.addEventListener('click', function (e) { var b = e.target && e.target.closest ? e.target.closest('.sr-tmore') : null; if (!b) return; var d = b.parentNode; d.classList.add('sr-open'); b.setAttribute('aria-expanded', 'true'); });
 </script>

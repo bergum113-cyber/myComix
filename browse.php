@@ -417,9 +417,13 @@ if (isset($_GET['lib_terms'])) { header('Content-Type: application/json; charset
 
 // ★ (2026-12-18 16:41, 펜닐 요청 "최근 추가 항목이 계속 똑같음 — 마지막으로 추가된 것(날짜와 상관없이 100개) 중에서 열 때마다 무작위로, 새로 추가되면 후보가 바뀜")
 //   후보 = 추가된 차례로 마지막 100개(위에서 만들어 캐시에 같이 둠 — 새 작품이 들어오면 캐시가 바뀌어 후보도 바뀜) → 열 때마다 그중 설정 개수만 고르게 무작위(가중치 없음)
+// ★ (2026-12-26 13:13, 펜닐 제보 '작품 상세에서 돌아오면 고른 책이 됐다 안 됐다') 섞는 순서를 번호(seed)로 — 책을 눌러 나갈 때 그 번호를 쿠키(mc_lib_rs, 아래 스크립트)에 두고, 돌아온 화면은 같은 번호로 섞어 같은 책·같은 자리. 그냥 열 때는 종전처럼 무작위
+$_rs = 0;
 if (count($recent) > $lib_recent_n) {
     $_rk = array_keys($recent);
-    try { $_rk = (new \Random\Randomizer())->shuffleArray($_rk); } catch (\Throwable $e) { shuffle($_rk); } // PHP 8.2+ 는 안전한 난수, 그 밖은 shuffle
+    $_rs = (is_string($_COOKIE['mc_lib_rs'] ?? null) && preg_match('/^[1-9][0-9]{0,8}$/', $_COOKIE['mc_lib_rs'])) ? (int)$_COOKIE['mc_lib_rs'] : random_int(1, 999999999);
+    if (class_exists('\\Random\\Randomizer')) { $_rk = (new \Random\Randomizer(new \Random\Engine\Mt19937($_rs)))->shuffleArray($_rk); }
+    else { mt_srand($_rs); shuffle($_rk); mt_srand(); }
     $_rp = []; foreach (array_slice($_rk, 0, $lib_recent_n) as $_k) $_rp[$_k] = $recent[$_k];
     $recent = $_rp;
 }
@@ -707,6 +711,7 @@ if (function_exists('mc_perf_mark')) mc_perf_mark('card'); // ★ (2026-12-21 22
   .sc-list .sc-tv { display:flex; flex-wrap:wrap; align-items:center; gap:3px 4px; min-width:0; }
   /* ★ (2026-12-17 22:12, 펜닐 요청) 목록 보기 태그 [+N] · ★ (2026-12-18 13:59) 개수(8개·폰 세로 4개) → 한 줄에 들어가는 만큼(js/mc-tagclamp.js 가 보이고 숨김) */
   .sc-tmore-pc, .sc-tmore-m { display:none; }
+  .sc-list.sc-pre .sc-tk-tag > .sc-tv { max-height:calc(.72rem * 1.4 + 4px); overflow:hidden; } /* ★ (2026-12-26 14:33) 목록을 먼저 그릴 때 태그가 다 보이지 않게 — applyView 가 sc-pre 를 떼면서 끝 */
   <?php echo mc_lib_tag_sx_css(); /* ★ (2026-12-18 16:04, 펜닐 제보) 태그 ♀·♂ 줄 맞춤 */ ?>
   button.sc-more { font:inherit; font-size:.72rem; cursor:pointer; border-style:dashed; border-color:#d3d6db; } /* ★ (2026-12-17 22:37) [+N] 은 펼치기 단추(점선) */
   .sc-list .sc-tl { display:block; font-size:.75rem; line-height:calc(.72rem * 1.4 + 4px); color:#6c757d; white-space:nowrap; } /* 줄 높이 = 칩 높이 — 라벨이 첫 칩 줄 가운데 */
@@ -995,10 +1000,10 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('l
   <?php endif; ?>
 
   <?php if ($lib_rows_show && $reading): /* ★ (2026-11-20 15:29, 펜닐 요청 — fix253) '최근 추가' 와 같이 1쪽에서만 — 예전엔 읽는 중만 모든 쪽에 보였음(원본부터, 관리자 설명은 '첫 화면 위 줄') / ★ (2026-11-20 15:48 fix254) 조건은 위 $lib_rows_show(관리자 설정으로 모든 쪽) */ ?>
-  <div class="lib-sec"><h2>📖 <?php echo __h('lib_reading'); ?></h2><div class="sc-row"><?php foreach ($reading as $c) lib_card($c, true); ?></div></div>
+  <div class="lib-sec"><h2>📖 <?php echo __h('lib_reading'); ?></h2><div class="sc-row" data-sec="reading"><?php foreach ($reading as $c) lib_card($c, true); ?></div></div>
   <?php endif; ?>
   <?php if ($lib_rows_show && $recent): /* fix254 */ ?>
-  <div class="lib-sec"><h2>🆕 <?php echo __h('lib_recent_added'); ?></h2><div class="sc-row"><?php foreach ($recent as $c) lib_card($c, true); ?></div></div>
+  <div class="lib-sec"><h2>🆕 <?php echo __h('lib_recent_added'); ?></h2><div class="sc-row" data-sec="recent"><?php foreach ($recent as $c) lib_card($c, true); ?></div></div>
   <?php endif; ?>
 
   <div class="lib-sec">
@@ -1006,7 +1011,7 @@ $_mc_thumb_css = function_exists('mc_thumb_layout_css') ? mc_thumb_layout_css('l
     <?php if (!$page_cards): ?>
       <div class="lib-empty"><?php echo $total_vols === 0 ? __h('lib_empty_index') : __h('lib_no_results'); ?></div>
     <?php else: ?>
-      <div id="libCards" class="sc-grid"><?php foreach ($page_cards as $c) lib_card($c); ?></div>
+      <div id="libCards" class="sc-grid"><script>/* ★ (2026-12-26 14:33) 목록 보기로 정해 둔 화면이 그리드로 잠깐 그려졌다 바뀌던 것 — 칸을 그리기 전에 목록으로(단추 표시는 아래 스크립트가 종전대로). sc-pre = 태그를 접기 전 한 줄만 */(function(s){try{if(localStorage.getItem('mcLibBrowseView')==='list'){var b=s.parentNode;b.className='sc-list sc-pre';}}catch(e){}s.remove();})(document.currentScript);</script><?php foreach ($page_cards as $c) lib_card($c); ?></div>
       <?php if ($pages > 1): ?>
       <?php if (function_exists('mc_pager_range')): // ★ (2026-11-10 18:39, 펜닐 요청 — fix104) 폴더 목록과 같은 묶음 방식(관리자 설정 페이지 네비게이션 PC/모바일) — 전엔 지금 쪽 앞뒤 3쪽 + 처음·끝(…)
         [$__gpc, $__gmo] = mc_pager_groups(); [$__gs, $__ge, $__gf, $__gp, $__gn] = mc_pager_range($page, $pages, mc_pager_is_mobile() ? $__gmo : $__gpc);
@@ -1315,6 +1320,21 @@ document.addEventListener('click', function (e) { var b = e.target && e.target.c
 <script src="js/mc-thumb-fit.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-thumb-fit.js'); ?>"></script>
 <script src="js/mc-thumb-retry.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-thumb-retry.js'); /* ★ (2026-12-18 16:56, 펜닐 제보) 썸네일을 못 받으면 자동으로 다시 받기 */ ?>"></script>
 <script src="js/mc-hdots.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-hdots.js'); /* ★ (2026-11-18 08:16 fix192) 읽는 중·최근 추가 가로 줄 — 스크롤 바 대신 아래 점 */ ?>" data-sel=".sc-row"></script>
+<script>/* ★ (2026-12-26 13:13) '최근 추가' 섞은 번호 — 카드를 눌러 나갈 때만 남기고, 이 화면이 다시 열리면 지움(다음에 그냥 열면 새로 섞임) */
+(function () {
+  var rs = <?php echo (int)$_rs; ?>, dir = location.pathname.replace(/[^\/]*$/, '');
+  function put(v, x) { try { document.cookie = 'mc_lib_rs=' + v + ';path=' + dir + ';SameSite=Lax' + (x ? ';max-age=0' : ''); } catch (e) {} }
+  // ★ (2026-12-26 14:33) 탭을 두 개 열어 번갈아 쓰면 쿠키가 다른 탭 번호로 바뀌어 순서가 어긋났음 → 이 탭의 번호를 sessionStorage 에도 두고, 작품 상세가 앞에 보일 때마다 쿠키를 그 탭 번호로(series.php)
+  window.addEventListener('pageshow', function () { put('', true); try { sessionStorage.removeItem('mcLibRs'); } catch (e) {} });
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('.sc a') : null; if (!a) return;
+    if (rs > 0) { put(rs, false); try { sessionStorage.setItem('mcLibRs', String(rs)); } catch (x) {} }
+    // 서재에서 새로 들어가는 작품은 '같은 작가의 다른 작품'을 종전처럼 새로 섞게 — 남아 있던 그 작품 번호를 지움(series.php mc_sm_rs)
+    try { var m = /[?&]sid=(\d+)/.exec(a.getAttribute('href') || ''), c = /(?:^|; )mc_sm_rs=([0-9_.]*)/.exec(document.cookie);
+      if (m && c) document.cookie = 'mc_sm_rs=' + c[1].split('.').filter(function (x) { return x && x.split('_')[0] !== m[1]; }).join('.') + ';path=' + dir + ';SameSite=Lax'; } catch (x) {}
+  }, true);
+})();
+</script>
 <script src="js/mc-seen.js?v=<?php echo (int)@filemtime(__DIR__ . '/js/mc-seen.js'); /* ★ (2026-11-14 16:45 fix158) 폴더 목록처럼 hover 청록·본 항목 회색 */ ?>" data-hold="<?php echo function_exists('get_app_settings') ? (float)max(0, (float)get_app_settings('viewed_mark_seconds', 2)) : 2; /* ★ (2026-11-14 17:32 fix159) 돌아온 항목 주황 테두리 유지 시간(관리자 '복귀 표시 유지 시간') */ ?>"></script>
 </body>
 </html>

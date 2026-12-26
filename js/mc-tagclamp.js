@@ -29,6 +29,7 @@
             o.n = +o.lines() || 0;
             var off = b.classList.contains(o.open) || items.length < 2 || o.n < 1;
             btn.style.display = off ? 'none' : 'inline-block';
+            if (!off && btn.textContent === '+') btn.textContent = '+' + items.length; // ★ (2026-12-26 14:41) 처음엔 글자가 '+' 뿐이라 폭을 좁게 재고 숫자를 넣으면 [+N] 이 다음 줄로 밀림(목록 보기 PC 20번 중 4번 재현) → 숫자를 넣고 잼
             if (!off) jobs.push({ o: o, b: b, items: items, btn: btn });
         }
         // ② 읽기 — 한 번에

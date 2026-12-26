@@ -20,20 +20,5 @@ $d = json_decode($raw, true);
 $items = (is_array($d) && isset($d['items']) && is_array($d['items'])) ? $d['items'] : [];
 $db = function_exists('mc_lib_db') ? mc_lib_db() : null;
 if (!$db || !$items) { echo '{}'; exit; }
-$ok = [];
-foreach (array_slice($items, 0, 300) as $it) {
-    if (!is_array($it) || count($it) < 2 || !is_numeric($it[0]) || !is_string($it[1])) continue;
-    $b = (int)$it[0];
-    $p = mc_lib_norm_path($it[1]);
-    if ($p === '' || !mc_lib_can_access($b, $p)) continue;
-    $ok[] = [$b, $p, $it[1]];
-}
-$info = $ok ? mc_lib_list_info($db, $ok) : [];
-// 화면이 보낸 경로 그대로를 열쇠로(앞 '/'·'\\' 차이가 있어도 화면에서 찾을 수 있게)
-$out = [];
-// ★ (2026-12-17 22:56) 칩을 누르면 갈 서재 주소 끝 — 작품 상세(series.php)와 같은 규칙: 서재에서 다른 폴더 하나를 골라 둔 채면 '전체'로(그 폴더 범위로 찾아 0건이 되지 않게)
-$__ss = $_SESSION['mc_lib_scope'] ?? 'all';
-foreach ($info as &$__i) { $__b = (int)($__i['b'] ?? 0); $__i['sq'] = '&bidx=' . $__b . ((is_string($__ss) && $__ss !== 'all' && $__ss !== (string)$__b) ? '&scope=all' : ''); unset($__i['b']); }
-unset($__i);
-foreach ($ok as $o) { $k = $o[0] . '|' . $o[1]; if (isset($info[$k])) $out[$o[0] . '|' . $o[2]] = $info[$k]; }
+$out = mc_lib_list_info_out($db, $items); // ★ (2026-12-26 15:02) 권한 확인·모양 맞추기를 library.php 로 옮김 — 즐겨찾기·북마크가 화면에 같이 담을 때도 같은 것을 씀
 echo $out ? json_encode($out, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) : '{}';
